@@ -4,7 +4,7 @@
 //! the OS version is parsed out of
 //! `navigator.userAgent`, best-effort: browsers freeze or reduce that string, so it is a hint,
 //! not a guarantee. `app_info` resolves `ERR_DEVICE_INFO_NOT_AVAILABLE`: this crate does not read
-//! the build metadata (bundle, version, build number) that NSH 0.7.1 exposes to Rust as
+//! the build metadata (bundle, version, build number) that NSH 0.8.0 exposes to Rust as
 //! `nsh_core::element::app_info()`, and the TSX package answers from the JS runtime's `appInfo()`
 //! on the web. The parse helpers sit behind
 //! `cfg(any(target_family = "wasm", test))` — they serve the wasm reads and the unit tests below,

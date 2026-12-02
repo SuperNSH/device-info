@@ -12,7 +12,7 @@ In the app's directory:
 nsh add nsh-device-info
 ```
 
-Needs NSH 0.7.1 or later.
+Needs NSH 0.8.0 or later.
 
 TSX imports `nsh-device-info`, with `nsh-device-info/rust` and `nsh-device-info/memory` alongside it.
 
