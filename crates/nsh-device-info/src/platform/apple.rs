@@ -1,13 +1,3 @@
-//! The Apple bridge. Every iOS build — hardware, simulator (`cfg!(target_abi = "sim")`,
-//! the cfg nsh-core also keys Catalyst's "macabi" off) and Catalyst — reads its model from
-//! utsname's `machine` verbatim: hardware sees "iPhone16,2", a simulator sees the host's
-//! arch ("arm64"), so a simulator never lies about being hardware, and its OS version from
-//! UIDevice's `systemVersion`, the string NSProcessInfo's `operatingSystemVersion` numbers
-//! produce. macOS reads `hw.model` ("Mac15,6") through sysctl and its version from os_info.
-//! Both read app info from NSBundle's main bundle: no CFBundleIdentifier at all is
-//! ERR_DEVICE_INFO_NOT_AVAILABLE, while a single missing key reads as the empty string —
-//! package_info_plus's behavior. Every read is synchronous and nothing is cached.
-
 use std::future;
 
 use crate::{
@@ -21,7 +11,6 @@ use crate::info::from_os_info;
 
 use objc2_foundation::{NSBundle, NSString};
 
-// The marker's home is the objc2 crate; only this deprecated re-export is pinned.
 #[cfg(target_os = "ios")]
 use objc2_foundation::MainThreadMarker;
 
@@ -68,8 +57,6 @@ fn read_os_version() -> Result<OsVersion, DeviceInfoError> {
     }
 }
 
-/// visionOS and any other Apple target stay unhandled in v0.1: the query says so with the
-/// NotAvailable code instead of guessing at a source.
 #[cfg(not(any(target_os = "ios", target_os = "macos")))]
 fn read_model() -> Result<Model, DeviceInfoError> {
     Err(DeviceInfoError::new(ErrorKind::NotAvailable))
@@ -90,8 +77,6 @@ fn io_model() -> Result<Model, DeviceInfoError> {
         return Err(DeviceInfoError::new(ErrorKind::Backend).with_status(errno_status()));
     }
     let machine = c_string(&un.machine);
-    // An empty machine string is missing data (None), never an error. UIKit offers no
-    // machine of its own — its `model` only says "iPhone" — so name stays None in v0.1.
     Ok(Model {
         identifier: (!machine.is_empty()).then_some(machine),
         name: None,
@@ -100,7 +85,6 @@ fn io_model() -> Result<Model, DeviceInfoError> {
 
 #[cfg(target_os = "ios")]
 fn io_os_version() -> Result<OsVersion, DeviceInfoError> {
-    // UIDevice is main-thread only; any other thread gets the coded failure, not a hang.
     let Some(mtm) = MainThreadMarker::new() else {
         return Err(DeviceInfoError::new(ErrorKind::Backend));
     };
@@ -109,9 +93,6 @@ fn io_os_version() -> Result<OsVersion, DeviceInfoError> {
         .ok_or_else(|| DeviceInfoError::new(ErrorKind::Backend))
 }
 
-/// The NSProcessInfo-version assembly: `systemVersion`'s "major[.minor[.patch]]" becomes
-/// major and minor as numbers and `full` as "major.minor", the patch appended when
-/// nonzero. Anything else is a backend failure.
 #[cfg(any(target_os = "ios", test))]
 fn operating_system_version(system_version: &str) -> Option<OsVersion> {
     let mut parts = system_version.split('.');
@@ -133,12 +114,9 @@ fn operating_system_version(system_version: &str) -> Option<OsVersion> {
     })
 }
 
-/// The one sysctl name this bridge asks for: the hardware model, not the arch.
 #[cfg(any(target_os = "macos", test))]
 const HW_MODEL_SYSCTL: &str = "hw.model";
 
-/// The MIB sysctl wants for `name`; hw.model is the only name asked for here. hw.machine
-/// is deliberately absent — utsname's machine already covers the arch-shaped answers.
 #[cfg(any(target_os = "macos", test))]
 fn sysctl_mib(name: &str) -> Option<[libc::c_int; 2]> {
     match name {
@@ -155,7 +133,6 @@ fn mac_model() -> Result<Model, DeviceInfoError> {
     let mut model: [libc::c_char; 64] = [0; 64];
     let mut len = model.len();
     // SAFETY: `mib` and `model` stay live and `len` is `model`'s size, so sysctl writes in
-    // bounds; hw.model is a read-only string sysctl with no side effects.
     let status = unsafe {
         libc::sysctl(
             mib.as_mut_ptr(),
@@ -176,14 +153,12 @@ fn mac_model() -> Result<Model, DeviceInfoError> {
     })
 }
 
-/// NSBundle's release keys, spelled exactly as Apple's bundles spell them.
 const IDENTIFIER_KEY: &str = "CFBundleIdentifier";
 const VERSION_KEY: &str = "CFBundleShortVersionString";
 const BUILD_KEY: &str = "CFBundleVersion";
 const DISPLAY_NAME_KEY: &str = "CFBundleDisplayName";
 const NAME_KEY: &str = "CFBundleName";
 
-/// The bundle's value for `key` as a string; a missing key or a non-string value is None.
 fn bundle_string(bundle: &NSBundle, key: &str) -> Option<String> {
     bundle
         .objectForInfoDictionaryKey(&NSString::from_str(key))
@@ -194,11 +169,8 @@ fn read_app_info() -> Result<AppInfo, DeviceInfoError> {
     let bundle = NSBundle::mainBundle();
     let package_name = bundle_string(&bundle, IDENTIFIER_KEY);
     if package_name.is_none() {
-        // No CFBundleIdentifier means no loadable main bundle (a bare executable): the
-        // whole query is not available, not merely missing one key.
         return Err(DeviceInfoError::new(ErrorKind::NotAvailable));
     }
-    // A missing individual key reads as the empty string, the way package_info_plus does.
     Ok(AppInfo {
         app_name: bundle_string(&bundle, DISPLAY_NAME_KEY)
             .or_else(|| bundle_string(&bundle, NAME_KEY))
@@ -211,17 +183,14 @@ fn read_app_info() -> Result<AppInfo, DeviceInfoError> {
     })
 }
 
-/// The errno a failed uname/sysctl left behind, as the status a Backend error carries.
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 fn errno_status() -> i64 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as i64
 }
 
-/// Reads the C string utsname or sysctl left in `bytes`, up to its first NUL byte.
 #[cfg(any(target_os = "ios", target_os = "macos"))]
 fn c_string(bytes: &[libc::c_char]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    // Identifiers are ASCII; lossy decoding keeps a stray byte from failing the read.
     let text: Vec<u8> = bytes[..end].iter().map(|&b| b as u8).collect();
     String::from_utf8_lossy(&text).into_owned()
 }
@@ -230,9 +199,6 @@ fn c_string(bytes: &[libc::c_char]) -> String {
 mod tests {
     use super::*;
 
-    /// Machine strings a simulator's utsname holds: the host's CPU arch, never a hardware
-    /// identifier. iOS reports utsname verbatim, so a simulator build answers with one of
-    /// these — it never claims the hardware SIMULATOR_MODEL_IDENTIFIER would have named.
     fn is_simulator_machine(machine: &str) -> bool {
         matches!(machine, "i386" | "x86_64" | "arm64" | "arm64e")
     }

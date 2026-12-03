@@ -5,11 +5,6 @@ import { appInfoWithBuildFallback } from "./build";
 import { asDeviceInfoError } from "./errors";
 import type { AppInfo, Model, OsVersion } from "./types";
 
-/**
- * The Rust crate's device information (`nsh-device-info/native`). The app or package must list the
- * crate under `"rust"` in `nsh.json`; importing this module without it fails the bundle. On web and
- * desktop Linux, where the crate has no app info source, `appInfo()` answers from the runtime's build metadata.
- */
 export function rustBackend(): DeviceInfoBackend {
   return new RustBackend();
 }
@@ -17,7 +12,6 @@ export function rustBackend(): DeviceInfoBackend {
 class RustBackend implements DeviceInfoBackend {
   private readonly native = new NativeDeviceInfo();
 
-  // The crate's generated types mark `Option` fields optional; at run time it always sends them (null for None).
   deviceModel(): Promise<Model> {
     return this.settle(async () => (await this.native.deviceModel()) as Model);
   }

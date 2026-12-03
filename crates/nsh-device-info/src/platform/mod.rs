@@ -1,6 +1,3 @@
-//! The platform backends. Each target gets one `NativeBackend`; a target with none reports that
-//! nothing is available.
-
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_vendor = "apple")]
@@ -15,8 +12,6 @@ mod linux;
     target_family = "wasm"
 )))]
 mod unsupported;
-// web's pure helpers also compile under `test` so their unit tests run on the host; its
-// NativeBackend stays wasm-only, so every non-wasm build still answers through unsupported.
 #[cfg(any(target_family = "wasm", test))]
 mod web;
 #[cfg(target_os = "windows")]
@@ -45,7 +40,6 @@ use web::NativeBackend;
 #[cfg(target_os = "windows")]
 use windows::NativeBackend;
 
-/// The backend of the target this build runs on.
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
     Arc::new(NativeBackend)
 }

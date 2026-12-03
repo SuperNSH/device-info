@@ -1,5 +1,3 @@
-// Every assertion fails a wrong implementation; local runs are forbidden (AGENTS.md), so GitHub CI sees each fail once.
-// nsh/test has no it(); the pinned sentence names run under its test().
 import { expect, test as it } from "nsh/test";
 import { DeviceInfo, asDeviceInfoError, memoryBackend, DeviceInfoError } from "../src";
 
@@ -22,7 +20,6 @@ it("an unsupported target reports not available", async () => {
 });
 
 it("a platform failure carries the backend code and status", async () => {
-  // The JS bridge carries the code and the message; the numeric status is the Rust error's own field.
   const backend = memoryBackend();
   backend.setModel("ERR_DEVICE_INFO_BACKEND");
   backend.setOsVersion("ERR_DEVICE_INFO_BACKEND");

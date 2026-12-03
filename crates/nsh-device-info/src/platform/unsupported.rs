@@ -1,5 +1,3 @@
-//! A target with no device-info backend: every query reports that nothing is available.
-
 use crate::{
     backend::{Backend, BackendFuture},
     error::{DeviceInfoError, ErrorKind},

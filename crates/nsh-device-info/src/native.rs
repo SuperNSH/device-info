@@ -1,49 +1,30 @@
-//! The device info as TSX sees it: `NativeDeviceInfo`, a class whose async members reject with a
-//! `code` on failure. Results are plain values; the reads stay on the Rust side.
-
 use nsh_core::prelude::*;
 
 use crate::{AppInfo, DeviceInfo, DeviceInfoError, Model, OsVersion};
 
-/// The model as TSX receives it: `{ identifier, name }`, each `null` where nothing is reported.
 #[derive(JsObject, Clone, Debug)]
 pub struct NativeModel {
-    /// The raw hardware model string, when the platform reports one.
     pub identifier: Option<String>,
-    /// The platform's own marketing name, when it has one.
     pub name: Option<String>,
 }
 
-/// The OS version as TSX receives it: `{ major, minor, full }`.
 #[derive(JsObject, Clone, Debug)]
 pub struct NativeOsVersion {
-    /// The major version: iOS's major, Android's API level, the desktop's major.
     pub major: u16,
-    /// The minor version; 0 where the platform counts in one number.
     pub minor: u16,
-    /// The platform's own version string, when it reports one whole.
     pub full: Option<String>,
 }
 
-/// The app info as TSX receives it: `{ appName, packageName, version, buildNumber,
-/// buildSignature, installerStore }`.
 #[derive(JsObject, Clone, Debug)]
 pub struct NativeAppInfo {
-    /// The app's display name.
     pub app_name: String,
-    /// The bundle id or package name.
     pub package_name: String,
-    /// The marketing version.
     pub version: String,
-    /// The build.
     pub build_number: String,
-    /// The hex digest of the signing certificate, where the platform exposes one.
     pub build_signature: Option<String>,
-    /// The store that installed the app, where the platform names one.
     pub installer_store: Option<String>,
 }
 
-/// A device-info handle. Create one and keep it; every member reads the platform again.
 #[class]
 pub struct NativeDeviceInfo {
     info: DeviceInfo,
@@ -51,28 +32,24 @@ pub struct NativeDeviceInfo {
 
 #[class]
 impl NativeDeviceInfo {
-    /// The platform's device information.
     pub fn new() -> NativeDeviceInfo {
         NativeDeviceInfo {
             info: DeviceInfo::new(),
         }
     }
 
-    /// The device's model, as the platform reports it.
     pub async fn device_model(this: Instance<Self>) -> Result<NativeModel, JsError> {
         let info = this.with(|native| native.info.clone());
         let model = info.device_model().await.map_err(into_js)?;
         Ok(NativeModel::from(model))
     }
 
-    /// The OS's version, read again on every call.
     pub async fn os_version(this: Instance<Self>) -> Result<NativeOsVersion, JsError> {
         let info = this.with(|native| native.info.clone());
         let version = info.os_version().await.map_err(into_js)?;
         Ok(NativeOsVersion::from(version))
     }
 
-    /// The app's own name and version, from the build metadata.
     pub async fn app_info(this: Instance<Self>) -> Result<NativeAppInfo, JsError> {
         let info = this.with(|native| native.info.clone());
         let app = info.app_info().await.map_err(into_js)?;
@@ -118,7 +95,6 @@ impl From<AppInfo> for NativeAppInfo {
     }
 }
 
-/// The error a rejection carries: its message, and the `code` apps match on.
 fn into_js(error: DeviceInfoError) -> JsError {
     JsError::Error(error.kind().message().to_owned()).with_code(error.code())
 }

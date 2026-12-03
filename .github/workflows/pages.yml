@@ -1,7 +1,5 @@
 name: Pages
 
-# Publishes the static status page in site/ to GitHub Pages on every push to master.
-
 on:
   push:
     branches: [master]

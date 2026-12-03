@@ -2,14 +2,12 @@ import type { DeviceInfoBackend } from "./backend";
 import { deviceInfoError, type DeviceInfoErrorCode } from "./errors";
 import type { AppInfo, Model, OsVersion } from "./types";
 
-/** The answers a memory backend gives. A code makes that query reject with it. */
 export interface MemoryDeviceInfoConfig {
   model?: Model | DeviceInfoErrorCode;
   osVersion?: OsVersion | DeviceInfoErrorCode;
   appInfo?: AppInfo | DeviceInfoErrorCode;
 }
 
-/** A backend the test drives: scripted answers and a count of each query's reads. */
 export interface MemoryBackend extends DeviceInfoBackend {
   setModel(answer: Model | DeviceInfoErrorCode): void;
   setOsVersion(answer: OsVersion | DeviceInfoErrorCode): void;
@@ -19,7 +17,6 @@ export interface MemoryBackend extends DeviceInfoBackend {
   appInfoReads(): number;
 }
 
-/** A memory backend, for tests and for apps that run without the crate. Missing data reads as null. */
 export function memoryBackend(config: MemoryDeviceInfoConfig = {}): MemoryBackend {
   let model: Model | DeviceInfoErrorCode = config.model ?? { identifier: null, name: null };
   let osVersion: OsVersion | DeviceInfoErrorCode = config.osVersion ?? { major: 0, minor: 0, full: null };

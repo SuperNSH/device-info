@@ -1,10 +1,3 @@
-//! Windows: the firmware's `SystemProductName` registry value is the device model, `os_info`
-//! the OS version, and the running exe's version resource the app version.
-//!
-//! The Win32 reads (registry, version resource) are platform-only; the parsers under them are
-//! pure and host-portable. Windows has no bundle id, so `package_name` is the exe file name
-//! without its extension, which the parity doc marks Partial.
-
 use std::{env, ffi::c_void, iter::once, os::windows::ffi::OsStrExt, path::Path, ptr};
 
 use windows::{
@@ -22,48 +15,37 @@ use crate::{
 
 pub(crate) struct NativeBackend;
 
-/// The key the firmware publishes the DMI product name under.
 const BIOS_KEY: &str = r"HARDWARE\DESCRIPTION\System\BIOS";
 
-/// The value holding the model string, exactly as the firmware wrote it.
 const SYSTEM_PRODUCT_NAME: &str = "SystemProductName";
 
-/// The version resource's language/codepage table; its first entry locates every string.
 const TRANSLATION_BLOCK: &str = r"\VarFileInfo\Translation";
 
 const FILE_VERSION: &str = "FileVersion";
 const PRODUCT_NAME: &str = "ProductName";
 
-/// A NUL-terminated UTF-16 buffer, as the wide Win32 APIs take their paths and names.
 fn wide(value: &str) -> Vec<u16> {
     value.encode_utf16().chain(once(0)).collect()
 }
 
-/// The wide buffer up to its NUL terminator; the registry and the version resource both
-/// return NUL-terminated strings.
 fn string_from_wide(buffer: &[u16]) -> String {
     let end = buffer.iter().position(|c| *c == 0).unwrap_or(buffer.len());
     String::from_utf16_lossy(&buffer[..end])
 }
 
-/// `\StringFileInfo\<lang><codepage>\<name>` with both halves in four hex digits.
 fn string_block(language: u16, codepage: u16, name: &str) -> String {
     format!(r"\StringFileInfo\{language:04x}{codepage:04x}\{name}")
 }
 
-/// The build number is the `FileVersion`'s last dot-separated part.
 fn last_version_part(version: &str) -> &str {
     version.split('.').next_back().unwrap_or("")
 }
 
-/// The final path component without its extension; Windows has no bundle id, so the exe
-/// name stands in for `package_name`.
 fn file_stem(exe: &Path) -> String {
     exe.file_stem()
         .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned())
 }
 
-/// `ProductName` when the resource carries one, otherwise the exe's file stem.
 fn app_name(product_name: &str, exe: &Path) -> String {
     if product_name.is_empty() {
         file_stem(exe)
@@ -72,8 +54,6 @@ fn app_name(product_name: &str, exe: &Path) -> String {
     }
 }
 
-/// The first language/codepage pair of a translation table; the resource stores little-endian
-/// words, and every Windows target is little-endian.
 fn first_translation(table: &[u8]) -> Option<(u16, u16)> {
     if table.len() < 4 {
         return None;
@@ -83,18 +63,14 @@ fn first_translation(table: &[u8]) -> Option<(u16, u16)> {
     Some((language, codepage))
 }
 
-/// Every registry failure that is not a missing value carries the OS error code as status.
 fn backend_error(code: WIN32_ERROR) -> DeviceInfoError {
     DeviceInfoError::new(ErrorKind::Backend).with_status(i64::from(code.0))
 }
 
-/// A version resource this bridge cannot read at all.
 fn not_available() -> DeviceInfoError {
     DeviceInfoError::new(ErrorKind::NotAvailable)
 }
 
-/// Reads the BIOS `SystemProductName`. A missing value is partial data, not an error;
-/// Windows reports no marketing name to fill `Model::name`.
 fn read_model() -> Result<Model, DeviceInfoError> {
     let subkey = wide(BIOS_KEY);
     let value = wide(SYSTEM_PRODUCT_NAME);
@@ -150,12 +126,10 @@ fn read_model() -> Result<Model, DeviceInfoError> {
     })
 }
 
-/// `os_info` never fails: a release it cannot parse answers `Unknown`, which is `(0, 0, None)`.
 fn current_os_version() -> OsVersion {
     OsVersion::from_os_info(&os_info::get())
 }
 
-/// One string from the version resource; a missing string is empty, as package_info_plus answers.
 fn version_string(block: &[u8], language: u16, codepage: u16, name: &str) -> String {
     let subblock = wide(&string_block(language, codepage, name));
     let mut value: *mut c_void = ptr::null_mut();
@@ -177,7 +151,6 @@ fn version_string(block: &[u8], language: u16, codepage: u16, name: &str) -> Str
     string_from_wide(wide_value)
 }
 
-/// The exe's `FileVersion` and `ProductName`; an unreadable resource is `NotAvailable` outright.
 fn version_strings(exe: &Path) -> Result<(String, String), DeviceInfoError> {
     let path: Vec<u16> = exe.as_os_str().encode_wide().chain(once(0)).collect();
     let filename = PCWSTR::from_raw(path.as_ptr());
@@ -219,10 +192,7 @@ fn version_strings(exe: &Path) -> Result<(String, String), DeviceInfoError> {
     ))
 }
 
-/// The running exe's version resource answers the app's own version fields.
 fn read_app_info() -> Result<AppInfo, DeviceInfoError> {
-    // windows 0.62 gates GetModuleFileNameW behind Win32_System_LibraryLoader, which the pinned
-    // features omit; current_exe is that same read of the running exe's path.
     let exe = env::current_exe().map_err(|_| not_available())?;
     let (version, product_name) = version_strings(&exe)?;
     let build_number = last_version_part(&version).to_owned();
@@ -299,7 +269,6 @@ mod tests {
 
     #[test]
     fn the_translation_table_reduces_to_its_first_entry() {
-        // 0x0409 (en-US), codepage 1252: 0x04e4 little-endian.
         assert_eq!(
             first_translation(&[0x09, 0x04, 0xe4, 0x04]),
             Some((0x0409, 1252))

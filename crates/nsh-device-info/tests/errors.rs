@@ -1,10 +1,7 @@
-//! Every assertion fails a wrong implementation; local runs are forbidden (AGENTS.md), so GitHub CI sees each fail once.
-
 use std::sync::Arc;
 
 use nsh_device_info::{DeviceInfo, DeviceInfoError, ErrorKind, MockBackend};
 
-/// The coded failure a query resolved with; the value it refused is dropped unexamined.
 fn refused<T>(answer: Result<T, DeviceInfoError>, what: &str) -> DeviceInfoError {
     answer
         .err()

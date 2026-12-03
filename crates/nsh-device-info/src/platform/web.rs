@@ -1,21 +1,7 @@
-//! The WebAssembly bridge. `model` and `platformVersion` are high-entropy UA-CH hints, so with
-//! UA-CH the browser answers through `navigator.userAgentData.getHighEntropyValues` — one
-//! awaited promise per call, and a rejected promise is `ERR_DEVICE_INFO_BACKEND`. Without UA-CH
-//! the OS version is parsed out of
-//! `navigator.userAgent`, best-effort: browsers freeze or reduce that string, so it is a hint,
-//! not a guarantee. `app_info` resolves `ERR_DEVICE_INFO_NOT_AVAILABLE`: this crate does not read
-//! the build metadata (bundle, version, build number) that NSH 0.8.0 exposes to Rust as
-//! `nsh_core::element::app_info()`, and the TSX package answers from the JS runtime's `appInfo()`
-//! on the web. The parse helpers sit behind
-//! `cfg(any(target_family = "wasm", test))` — they serve the wasm reads and the unit tests below,
-//! which therefore run on the host without a browser; only `mod browser` touches JS.
-
 #[cfg(any(target_family = "wasm", test))]
 use crate::info::{Model, OsVersion};
 
 #[cfg(any(target_family = "wasm", test))]
-/// User-agent segments that name an OS. iPadOS reports "CPU OS" and iOS segments also say
-/// "like Mac OS X", so the first matching segment in the string wins.
 const OS_MARKERS: [&str; 6] = [
     "iPhone OS",
     "CPU OS",
@@ -26,7 +12,6 @@ const OS_MARKERS: [&str; 6] = [
 ];
 
 #[cfg(any(target_family = "wasm", test))]
-/// The user-agent segment naming the OS, e.g. "Android 13" or "Intel Mac OS X 10_15_7".
 fn os_token(user_agent: &str) -> Option<&str> {
     user_agent
         .split([';', '(', ')'])
@@ -35,8 +20,6 @@ fn os_token(user_agent: &str) -> Option<&str> {
 }
 
 #[cfg(any(target_family = "wasm", test))]
-/// The first two whole numbers in `text` — 0 when missing, saturating at `u16::MAX`. Version
-/// parts arrive separated by '.', '_' or ' ', so every maximal digit run is one part.
 fn first_two_numbers(text: &str) -> (u16, u16) {
     let cap = u64::from(u16::MAX);
     let mut slots = [0u16; 2];
@@ -71,8 +54,6 @@ fn first_two_numbers(text: &str) -> (u16, u16) {
 }
 
 #[cfg(any(target_family = "wasm", test))]
-/// A UA-CH `platformVersion` ("15.0.0") into major/minor, keeping the string as `full`; absent
-/// or reduced to empty is `(0, 0, None)` — partial data, not an error.
 fn os_version_from_platform_version(version: Option<&str>) -> OsVersion {
     match version.map(str::trim).filter(|value| !value.is_empty()) {
         Some(value) => {
@@ -92,7 +73,6 @@ fn os_version_from_platform_version(version: Option<&str>) -> OsVersion {
 }
 
 #[cfg(any(target_family = "wasm", test))]
-/// The best-effort OS version out of a user agent; no OS token at all is `(0, 0, None)`.
 fn os_version_from_user_agent(user_agent: &str) -> OsVersion {
     match os_token(user_agent) {
         Some(token) => {
@@ -112,8 +92,6 @@ fn os_version_from_user_agent(user_agent: &str) -> OsVersion {
 }
 
 #[cfg(any(target_family = "wasm", test))]
-/// A UA-CH `model` into a `Model`: the raw identifier only, since UA-CH carries no marketing
-/// name. Absent or reduced to empty is `Model { None, None }` — partial data, not an error.
 fn model_from_user_agent_data(model: Option<&str>) -> Model {
     Model {
         identifier: model
@@ -126,8 +104,6 @@ fn model_from_user_agent_data(model: Option<&str>) -> Model {
 
 #[cfg(target_family = "wasm")]
 mod browser {
-    // web-sys ships NavigatorUaData only behind --cfg=web_sys_unstable_apis, which no NSH build
-    // passes, so the same objects are reached with js-sys reflection over the navigator.
     use super::{
         model_from_user_agent_data, os_version_from_platform_version, os_version_from_user_agent,
     };
@@ -140,7 +116,6 @@ mod browser {
 
     pub(crate) struct NativeBackend;
 
-    /// `navigator.userAgentData`, absent on Safari and Firefox and outside a DOM.
     fn user_agent_data() -> Option<JsValue> {
         let navigator: JsValue = web_sys::window()?.navigator().into();
         let data = Reflect::get(&navigator, &JsValue::from_str("userAgentData")).ok()?;
@@ -151,21 +126,17 @@ mod browser {
         }
     }
 
-    /// `object.name` as a JS string; a missing or non-string value is absent data, not a failure.
     fn string_property(object: &JsValue, name: &str) -> Option<String> {
         Reflect::get(object, &JsValue::from_str(name))
             .ok()?
             .as_string()
     }
 
-    /// `navigator.userAgent`, the OS fallback when UA-CH is missing.
     fn user_agent() -> Option<String> {
         let navigator: JsValue = web_sys::window()?.navigator().into();
         string_property(&navigator, "userAgent")
     }
 
-    /// Awaits `getHighEntropyValues(fields)` once. `Ok(None)` — no DOM, no UA-CH, no method;
-    /// `Err` — the call or the promise failed, a backend failure.
     async fn high_entropy(fields: &[&str]) -> Result<Option<JsValue>, ()> {
         let data = match user_agent_data() {
             Some(data) => data,
@@ -343,7 +314,6 @@ mod tests {
 
     #[test]
     fn user_agent_without_an_os_token_reports_nothing() {
-        // Linux agents carry no kernel version, so they are "nothing at all".
         let agent = "Mozilla/5.0 (X11; Linux x86_64; rv:125.0) Gecko/20100101 Firefox/125.0";
         let parsed = os_version_from_user_agent(agent);
         assert_eq!(

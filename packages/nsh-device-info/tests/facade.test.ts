@@ -1,5 +1,3 @@
-// Every assertion fails a wrong implementation; local runs are forbidden (AGENTS.md), so GitHub CI sees each fail once.
-// nsh/test has no it(); the pinned sentence names run under its test().
 import { expect, test as it } from "nsh/test";
 import { DeviceInfo, memoryBackend } from "../src";
 
@@ -21,7 +19,6 @@ it("each call reads the backend again", async () => {
   expect((await info.osVersion()).major).toBe(18);
   expect((await info.appInfo()).version).toBe("1.0.0");
 
-  // The answers change between calls; only a fresh read on every call can see the new ones.
   backend.setModel({ identifier: "iPhone17,1", name: null });
   backend.setOsVersion({ major: 19, minor: 0, full: "19.0" });
   backend.setAppInfo({

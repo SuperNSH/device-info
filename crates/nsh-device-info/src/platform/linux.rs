@@ -1,11 +1,3 @@
-//! Linux: the DMI product name is the device model, the device tree's `model` on ARM boards,
-//! and `os_info` the OS version.
-//!
-//! Desktop Linux has no uniform per-app metadata an installed binary can read, and this crate reads
-//! none (NSH 0.8.0 exposes `element::app_info()` to Rust, not used here), so `app_info` answers
-//! `ERR_DEVICE_INFO_NOT_AVAILABLE`. A source that exists but cannot be read is the
-//! `None` answer, not an error: unprivileged containers are routinely denied DMI reads.
-
 use std::fs;
 
 use crate::{
@@ -16,14 +8,10 @@ use crate::{
 
 pub(crate) struct NativeBackend;
 
-/// The desktop's model string, exposed by the firmware through sysfs.
 const DMI_PRODUCT_NAME: &str = "/sys/devices/virtual/dmi/id/product_name";
 
-/// ARM boards expose no DMI; the device tree carries the model instead.
 const DEVICE_TREE_MODEL: &str = "/proc/device-tree/model";
 
-/// Firmware pads the model string with trailing NUL bytes and a newline, so both are trimmed;
-/// content that trims to nothing carries no identifier.
 fn identifier_from(content: &str) -> Option<String> {
     let trimmed = content.trim_end_matches(|c: char| c == '\0' || c.is_whitespace());
     if trimmed.is_empty() {
@@ -33,7 +21,6 @@ fn identifier_from(content: &str) -> Option<String> {
     }
 }
 
-/// One short read of a model source: missing, unreadable, or blank is `None`, not an error.
 fn read_identifier(path: &str) -> Option<String> {
     fs::read_to_string(path)
         .ok()
@@ -41,7 +28,6 @@ fn read_identifier(path: &str) -> Option<String> {
         .and_then(identifier_from)
 }
 
-/// DMI wins when it has a model; Linux reports no marketing name to fill `Model::name`.
 fn read_model() -> Model {
     Model {
         identifier: read_identifier(DMI_PRODUCT_NAME)
@@ -50,7 +36,6 @@ fn read_model() -> Model {
     }
 }
 
-/// `os_info` never fails: a distro it cannot parse answers `Unknown`, which is `(0, 0, None)`.
 fn current_os_version() -> OsVersion {
     OsVersion::from_os_info(&os_info::get())
 }

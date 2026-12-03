@@ -1,5 +1,3 @@
-//! A backend with scripted answers. Tests use it, and so can an app that runs without a platform.
-
 use std::{
     future::ready,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -11,9 +9,6 @@ use crate::{
     info::{AppInfo, Model, OsVersion},
 };
 
-/// A backend whose answers the test sets and whose reads it counts. Clones share one state.
-///
-/// The answers are served ready, so no runtime is needed to poll them.
 #[derive(Clone)]
 pub struct MockBackend {
     state: Arc<Mutex<MockState>>,
@@ -29,14 +24,12 @@ struct MockState {
 }
 
 impl Default for MockBackend {
-    /// A backend answering empty values; each answer is there to be set.
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl MockBackend {
-    /// A backend answering `Ok` with missing data until its answers are set.
     pub fn new() -> Self {
         Self {
             state: Arc::new(Mutex::new(MockState {
@@ -54,32 +47,26 @@ impl MockBackend {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Sets what `device_model` answers.
     pub fn set_device_model(&self, answer: Result<Model, DeviceInfoError>) {
         self.lock().model = answer;
     }
 
-    /// Sets what `os_version` answers.
     pub fn set_os_version(&self, answer: Result<OsVersion, DeviceInfoError>) {
         self.lock().os_version = answer;
     }
 
-    /// Sets what `app_info` answers.
     pub fn set_app_info(&self, answer: Result<AppInfo, DeviceInfoError>) {
         self.lock().app_info = answer;
     }
 
-    /// How many times the device model was read.
     pub fn model_reads(&self) -> usize {
         self.lock().model_reads
     }
 
-    /// How many times the OS version was read.
     pub fn os_version_reads(&self) -> usize {
         self.lock().os_version_reads
     }
 
-    /// How many times the app info was read.
     pub fn app_info_reads(&self) -> usize {
         self.lock().app_info_reads
     }

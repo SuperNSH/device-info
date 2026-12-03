@@ -1,10 +1,7 @@
-//! Every assertion fails a wrong implementation; local runs are forbidden (AGENTS.md), so GitHub CI sees each fail once.
-
 use std::sync::Arc;
 
 use nsh_device_info::{AppInfo, DeviceInfo, DeviceInfoError, MockBackend, Model, OsVersion};
 
-/// The value a query resolved with; only the error's `Display` is assumed, never its `Debug`.
 fn answered<T>(answer: Result<T, DeviceInfoError>, what: &str) -> T {
     answer.unwrap_or_else(|error| panic!("{what} resolved an error ({error}), not a value"))
 }
@@ -47,7 +44,6 @@ async fn each_call_reads_the_backend_again() {
         "one backend read per call so far"
     );
 
-    // The answers change between calls; only a fresh read on every call can see the new ones.
     mock.set_device_model(Ok(Model {
         identifier: Some("iPhone17,1".to_owned()),
         name: None,

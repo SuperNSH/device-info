@@ -1,4 +1,3 @@
-// Local runs are forbidden (AGENTS.md), so GitHub CI sees each assertion fail once.
 import { expect, test as it } from "nsh/test";
 import { DeviceInfoError, appInfoFromBuild, appInfoWithBuildFallback } from "../src";
 import type { AppInfo } from "../src";

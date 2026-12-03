@@ -1,9 +1,3 @@
-//! Android: `android.os.Build` and `PackageManager` are read over JNI, with the VM and the
-//! application adopted from `ndk-context` or installed into it once, the way the biometrics
-//! crate does. The JNI reads run only on an Android target; every decision they rest on —
-//! class, field and method names, the version assembly, the digest formatting — lives in the
-//! plain helpers below with inline tests that need no device.
-
 use std::{
     ffi::{c_char, c_int, c_void},
     future::ready,
@@ -28,14 +22,11 @@ use crate::{
 
 pub(crate) struct NativeBackend;
 
-/// `android.os.Build.MODEL`: the raw hardware model string, e.g. "SM-S928B".
 const BUILD_CLASS: &str = "android/os/Build";
 const MODEL_FIELD: &str = "MODEL";
-/// `android.os.Build.VERSION`: the API level and the marketing release, e.g. 34 and "14".
 const VERSION_CLASS: &str = "android/os/Build$VERSION";
 const SDK_INT_FIELD: &str = "SDK_INT";
 const RELEASE_FIELD: &str = "RELEASE";
-/// `ActivityThread.currentApplication` yields the application, the Context reads go through.
 const ACTIVITY_THREAD_CLASS: &str = "android/app/ActivityThread";
 const CURRENT_APPLICATION: &str = "currentApplication";
 const GET_PACKAGE_MANAGER: &str = "getPackageManager";
@@ -47,11 +38,9 @@ const LONG_VERSION_CODE: &str = "getLongVersionCode";
 const APPLICATION_INFO_FIELD: &str = "applicationInfo";
 const LOAD_LABEL: &str = "loadLabel";
 const TO_STRING: &str = "toString";
-/// InstallSourceInfo (API 30+) or PackageManager (older) name the store that installed the app.
 const GET_INSTALL_SOURCE_INFO: &str = "getInstallSourceInfo";
 const INITIATING_PACKAGE_NAME: &str = "getInitiatingPackageName";
 const GET_INSTALLER_PACKAGE_NAME: &str = "getInstallerPackageName";
-/// Signing: SigningInfo from API 28, the legacy signatures array before it.
 const SIGNING_INFO_FIELD: &str = "signingInfo";
 const HAS_MULTIPLE_SIGNERS: &str = "hasMultipleSigners";
 const APK_CONTENTS_SIGNERS: &str = "apkContentsSigners";
@@ -62,31 +51,22 @@ const MESSAGE_DIGEST_CLASS: &str = "java/security/MessageDigest";
 const GET_INSTANCE: &str = "getInstance";
 const DIGEST: &str = "digest";
 const SHA256: &str = "SHA-256";
-/// `PackageManager.GET_SIGNATURES` and `GET_SIGNING_CERTIFICATES`, the two signer flags.
 const GET_SIGNATURES: jint = 0x0000_0040;
 const GET_SIGNING_CERTIFICATES: jint = 0x0800_0000;
-/// `Build.VERSION_CODES.P`: `getLongVersionCode` and SigningInfo start at API 28.
 const SDK_P: jint = 28;
-/// `Build.VERSION_CODES.R`: `getInstallSourceInfo` starts at API 30.
 const SDK_R: jint = 30;
 
-/// `android.content.pm.Signature[]`, the array both signing APIs return; only element zero is read.
 type SignatureArray<'local> = JObjectArray<'local, JObject<'local>>;
 
-/// `JNI_GetCreatedJavaVMs`, found by name in `libnativehelper`.
 type GetCreatedVms = unsafe extern "C" fn(*mut *mut sys::JavaVM, jsize, *mut jsize) -> jint;
 
-// libdl's two loaders, linked by default on Android; declaring the symbols here keeps the
-// android target to its pinned jni and ndk-context dependencies.
 unsafe extern "C" {
     fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
 }
 
-/// `RTLD_NOW` from bionic's `dlfcn.h`.
 const RTLD_NOW: c_int = 2;
 
-/// Set once `ndk-context` holds the VM and the application. It can be set only once.
 static CONTEXT: Mutex<bool> = Mutex::new(false);
 
 impl From<jni::errors::Error> for DeviceInfoError {
@@ -95,8 +75,6 @@ impl From<jni::errors::Error> for DeviceInfoError {
     }
 }
 
-/// nsh-core's Android convention: the SDK level is the major, the minor is zero, and RELEASE
-/// is the full version.
 fn assemble_os_version(sdk: jint, release: Option<String>) -> OsVersion {
     OsVersion {
         major: sdk.clamp(0, u16::MAX as jint) as u16,
@@ -105,7 +83,6 @@ fn assemble_os_version(sdk: jint, release: Option<String>) -> OsVersion {
     }
 }
 
-/// Upper-case hex, the format package_info_plus gives a signing certificate's digest.
 fn hex_uppercase(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
     let mut hex = String::with_capacity(bytes.len() * 2);
@@ -116,11 +93,8 @@ fn hex_uppercase(bytes: &[u8]) -> String {
     hex
 }
 
-/// The VM of this process. An NSH app has no JVM of its own, so it is found through the runtime's
-/// library. A missing VM is not available, not a backend failure.
 fn find_vm() -> Result<*mut sys::JavaVM, DeviceInfoError> {
     // SAFETY: the names are valid C strings, and the symbol is called with the signature
-    // the JNI specification gives it.
     unsafe {
         let library = dlopen(c"libnativehelper.so".as_ptr(), RTLD_NOW);
         if library.is_null() {
@@ -140,8 +114,6 @@ fn find_vm() -> Result<*mut sys::JavaVM, DeviceInfoError> {
     }
 }
 
-/// The application object, as a process-long global reference for `ndk-context`. Null before the
-/// runtime has created it.
 fn application(env: &mut Env<'_>) -> Result<*mut c_void, DeviceInfoError> {
     let application: JObject<'_> = env
         .call_static_method(
@@ -154,13 +126,10 @@ fn application(env: &mut Env<'_>) -> Result<*mut c_void, DeviceInfoError> {
     if application.is_null() {
         return Err(DeviceInfoError::new(ErrorKind::NotAvailable));
     }
-    // The global reference lives as long as the process, which is what ndk-context assumes.
     let global = env.new_global_ref(application)?;
     Ok(global.into_raw().cast::<c_void>())
 }
 
-/// Gives `ndk-context` the VM and the application, once, so queries reach Java. A context another
-/// runtime installed already is adopted untouched.
 fn ensure_context() -> Result<(), DeviceInfoError> {
     let mut ready = CONTEXT
         .lock()
@@ -168,8 +137,6 @@ fn ensure_context() -> Result<(), DeviceInfoError> {
     if *ready {
         return Ok(());
     }
-    // `ndk-context` has no try-get and panics while nothing is installed, so a caught probe is
-    // the only adoption test; a silent hook keeps the one-time panic out of the log.
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
     let probe = catch_unwind(AssertUnwindSafe(ndk_context::android_context));
@@ -180,35 +147,28 @@ fn ensure_context() -> Result<(), DeviceInfoError> {
     }
     let vm = find_vm()?;
     // SAFETY: the pointer came from the runtime's own `JNI_GetCreatedJavaVMs`, and the VM
-    // lives as long as the process.
     let java_vm = unsafe { JavaVM::from_raw(vm) };
     let application = java_vm.attach_current_thread(application)?;
     // SAFETY: the VM and the application are the process's own, and the probe showed nothing
-    // is installed.
     unsafe { ndk_context::initialize_android_context(vm.cast::<c_void>(), application) };
     *ready = true;
     Ok(())
 }
 
-/// Runs `work` on this thread, attached to the VM, with the application context at hand.
 fn attached<R>(
     work: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> Result<R, DeviceInfoError>,
 ) -> Result<R, DeviceInfoError> {
     ensure_context()?;
     let context = ndk_context::android_context();
     // SAFETY: the VM pointer is the one this module or the host runtime gave ndk-context, and
-    // the VM lives as long as the process.
     let java_vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
     java_vm.attach_current_thread(|env| {
         // SAFETY: ndk-context holds a process-long global reference; the JObject only borrows
-        // that pointer and never deletes it.
         let application = unsafe { JObject::from_raw(env, context.context().cast()) };
         work(env, &application)
     })
 }
 
-/// Reads a value whose absence is an answer, not an error: a thrown exception is cleared (leaving
-/// it pending would break every later JNI call) and read as None.
 fn optional<R>(
     env: &mut Env<'_>,
     read: impl FnOnce(&mut Env<'_>) -> Result<R, jni::errors::Error>,
@@ -222,12 +182,10 @@ fn optional<R>(
     }
 }
 
-/// A Java String's contents as UTF-8.
 fn java_string(env: &mut Env<'_>, value: JObject<'_>) -> jni::errors::Result<String> {
     JString::cast_local(env, value)?.try_to_string(env)
 }
 
-/// An optional Java String: None for a null reference.
 fn optional_string(env: &mut Env<'_>, value: JObject<'_>) -> Option<String> {
     if value.is_null() {
         return None;
@@ -235,8 +193,6 @@ fn optional_string(env: &mut Env<'_>, value: JObject<'_>) -> Option<String> {
     optional(env, |env| java_string(env, value))
 }
 
-/// A required Java String: a null read answers the empty string, the way package_info_plus
-/// answers a missing versionName, and a thrown exception stays an error.
 fn required_string(env: &mut Env<'_>, value: JObject<'_>) -> Result<String, DeviceInfoError> {
     if value.is_null() {
         return Ok(String::new());
@@ -280,7 +236,6 @@ fn os_version(env: &mut Env<'_>) -> Result<OsVersion, DeviceInfoError> {
     Ok(assemble_os_version(sdk, optional_string(env, release)))
 }
 
-/// versionCode as a decimal string: `getLongVersionCode()` from API 28, the int field below it.
 fn version_code(env: &mut Env<'_>, info: &JObject<'_>) -> Result<String, DeviceInfoError> {
     if sdk_int(env)? >= SDK_P {
         Ok(env
@@ -300,7 +255,6 @@ fn version_code(env: &mut Env<'_>, info: &JObject<'_>) -> Result<String, DeviceI
     }
 }
 
-/// `applicationInfo.loadLabel(packageManager).toString()`; a missing label is the empty string.
 fn load_label(
     env: &mut Env<'_>,
     info: &JObject<'_>,
@@ -338,9 +292,6 @@ fn load_label(
     required_string(env, text)
 }
 
-/// The store that installed the app: `InstallSourceInfo.getInitiatingPackageName()` from API 30
-/// (package_info_plus picks it because a store cannot change it) and
-/// `PackageManager.getInstallerPackageName` before it. An absent or unpermitted read is None.
 fn installer_package(
     env: &mut Env<'_>,
     sdk: jint,
@@ -378,8 +329,6 @@ fn installer_package(
     })
 }
 
-/// The first signing certificate's bytes: SigningInfo from API 28 (the first signer, or the
-/// first history entry for a single-signer package) and the legacy signatures array before it.
 fn certificate_bytes(
     env: &mut Env<'_>,
     sdk: jint,
@@ -449,7 +398,6 @@ fn certificate_bytes(
             return Err(jni::errors::Error::NullPtr(SIGNATURES_FIELD));
         }
         let certificates: SignatureArray<'_> = SignatureArray::cast_local(env, certificates)?;
-        // An empty array answers IndexOutOfBounds, which the optional read folds into None.
         let certificate = certificates.get_element(env, 0)?;
         let bytes: JObject<'_> = env
             .call_method(
@@ -467,7 +415,6 @@ fn certificate_bytes(
     })
 }
 
-/// `java.security.MessageDigest`'s SHA-256 of `bytes`, so the crate needs no digest dependency.
 fn sha256(env: &mut Env<'_>, bytes: &[u8]) -> jni::errors::Result<Vec<u8>> {
     let algorithm: JObject<'_> = env.new_string(SHA256)?.into();
     let digest: JObject<'_> = env
@@ -494,8 +441,6 @@ fn sha256(env: &mut Env<'_>, bytes: &[u8]) -> jni::errors::Result<Vec<u8>> {
     env.convert_byte_array(hashed)
 }
 
-/// The current signing certificate's SHA-256 as upper-case hex; an unreadable or absent
-/// certificate is None, never an error.
 fn signing_digest(
     env: &mut Env<'_>,
     sdk: jint,
@@ -574,7 +519,6 @@ impl Backend for NativeBackend {
 mod tests {
     use super::*;
 
-    /// The release keys must stay the exact Java names; a typo compiles and fails only on a device.
     #[test]
     fn the_release_keys_name_the_right_fields() {
         assert_eq!(MODEL_FIELD, "MODEL");
@@ -585,7 +529,6 @@ mod tests {
         assert_eq!(LONG_VERSION_CODE, "getLongVersionCode");
     }
 
-    /// The InstallSourceInfo accessor names package_info_plus reads the store with.
     #[test]
     fn the_install_source_accessors_follow_the_reference() {
         assert_eq!(GET_INSTALL_SOURCE_INFO, "getInstallSourceInfo");
@@ -593,7 +536,6 @@ mod tests {
         assert_eq!(GET_INSTALLER_PACKAGE_NAME, "getInstallerPackageName");
     }
 
-    /// Android versions are the SDK level with a zero minor, nsh-core's convention.
     #[test]
     fn sdk_and_release_assemble_the_version() {
         let version = assemble_os_version(34, Some("14".to_string()));
@@ -607,7 +549,6 @@ mod tests {
         assert_eq!(missing.full, None);
     }
 
-    /// package_info_plus formats the certificate digest as upper-case hex.
     #[test]
     fn signature_digests_format_as_upper_case_hex() {
         assert_eq!(hex_uppercase(&[0xde, 0xad, 0xbe, 0xef]), "DEADBEEF");
@@ -615,7 +556,6 @@ mod tests {
         assert_eq!(hex_uppercase(&[]), "");
     }
 
-    /// The framework's PackageManager flags and the API levels the reads branch on.
     #[test]
     fn package_flags_and_api_levels_match_the_framework() {
         assert_eq!(GET_SIGNATURES, 0x0000_0040);
