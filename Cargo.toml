@@ -1,10 +1,49 @@
-[workspace]
-members = ["crates/nsh-device-info"]
-resolver = "3"
-
-[workspace.package]
+[package]
+name = "nsh-device-info"
+description = "Device model, OS version and app version for Native Shell apps, on iOS, Android, macOS, Windows, Linux and the web"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/SuperNSH/device-info"
 authors = ["hmziqrs"]
+readme = "README.md"
+keywords = ["nshm", "nsh", "device-info", "device-model", "os-version"]
+include = ["/Cargo.toml", "/LICENSE", "/README.md", "/nsh.json", "/src/**", "/tsx/**"]
+
+[workspace]
+exclude = ["examples"]
+resolver = "3"
+
+[lib]
+name = "nsh_device_info"
+path = "src/lib.rs"
+
+[dependencies]
+nsh-core = "0.8.1"
+thiserror = "2.0.21"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+os_info = "3.15.0"
+
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2-foundation = { version = "0.3.2", features = ["NSBundle", "NSString"] }
+libc = "0.2.191"
+
+[target.'cfg(target_os = "ios")'.dependencies]
+objc2-ui-kit = { version = "0.3.2", features = ["UIDevice"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.22.4"
+ndk-context = "0.1.1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", features = ["Win32_System_Registry", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = "=0.2.129"
+js-sys = "=0.3.106"
+web-sys = { version = "=0.3.106", features = ["Navigator", "Window"] }
+wasm-bindgen-futures = "=0.4.79"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros"] }

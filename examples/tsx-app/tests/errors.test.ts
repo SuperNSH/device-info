@@ -1,5 +1,5 @@
 import { expect, test as it } from "nsh/test";
-import { DeviceInfo, asDeviceInfoError, memoryBackend, DeviceInfoError } from "../src";
+import { DeviceInfo, asDeviceInfoError, memoryBackend, DeviceInfoError } from "nsh-device-info";
 
 it("an unsupported target reports not available", async () => {
   const backend = memoryBackend();
