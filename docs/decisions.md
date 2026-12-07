@@ -52,7 +52,7 @@ That is every failure the library can meet. There are no arguments to refuse (no
 
 - Rust crate: the browser has no bundle, and desktop Linux has none an exe in `/usr/local` could read. The crate has no source there and resolves `ERR_DEVICE_INFO_NOT_AVAILABLE`. NSH 0.7.1 and later expose build metadata to Rust as `nsh_core::element::app_info()`, which this crate does not read yet. `appInfo()` also exists in the JavaScript runtime (`crates/nsh-js/src/env.rs`, `crates/nsh-bundler/src/bundle.rs`).
 - TypeScript package: `rustBackend()` falls back to that `appInfo()` (`nsh.json`'s `id`, `name`, `version` and `build`) on web and desktop Linux when the crate answers `ERR_DEVICE_INFO_NOT_AVAILABLE`, so a TSX app gets `appName`, `packageName`, `version` and `buildNumber` there; `buildSignature` and `installerStore` stay null. A backend failure is never hidden by the fallback. Tests: `examples/tsx-app/tests/build.test.ts`, unrun until CI (AGENTS.md forbids local runs).
-- A Rust-only app on web or Linux still ships its own constants until NSH exposes build metadata to Rust.
+- A Rust-only app on web or Linux still ships its own constants until this crate reads the runtime's build metadata.
 
 Model and OS version work on both; only the crate's app info is the gap. The two rows are Partial in [parity.md](parity.md).
 
