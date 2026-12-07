@@ -1,5 +1,5 @@
 import { expect, test as it } from "nsh/test";
-import { DeviceInfo, memoryBackend } from "../src";
+import { DeviceInfo, memoryBackend } from "nsh-device-info";
 
 it("each call reads the backend again", async () => {
   const backend = memoryBackend();

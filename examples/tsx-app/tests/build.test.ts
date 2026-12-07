@@ -1,6 +1,6 @@
 import { expect, test as it } from "nsh/test";
-import { DeviceInfoError, appInfoFromBuild, appInfoWithBuildFallback } from "../src";
-import type { AppInfo } from "../src";
+import { DeviceInfoError, appInfoFromBuild, appInfoWithBuildFallback } from "nsh-device-info";
+import type { AppInfo } from "nsh-device-info";
 
 const build = { id: "dev.supernsh.notes", name: "Notes", version: "2.3.0", build: 42 };
 const unavailable = async (): Promise<AppInfo> => {
