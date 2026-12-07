@@ -47,7 +47,7 @@ pub fn screen(info: DeviceInfo) -> impl IntoElement {
                 .test_id("refresh")
                 .role(AccessibilityRole::Button)
                 .label("Refresh")
-                .on_press(move || refresh())
+                .on_press(refresh)
                 .child(text("Refresh")),
         )
 }
