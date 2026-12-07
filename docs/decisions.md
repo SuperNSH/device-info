@@ -31,7 +31,7 @@ Any other target compiles the unsupported backend: every query resolves `ERR_DEV
 
 ## The layout is the one biometrics uses
 
-The workspace root `Cargo.toml` lists `members = ["crates/nsh-device-info"]`; the crate is `crates/nsh-device-info` with `[lib] name = "nsh_device_info"`; the TypeScript package is `packages/nsh-device-info`. Copied from SuperNSH/biometrics, so the SuperNSH set reads as one.
+The library package is the workspace root `Cargo.toml`, with `[workspace] exclude = ["examples"]`; the Rust sources are in `src/` under `[lib] name = "nsh_device_info"`, and the TypeScript module is `tsx/`. Copied from SuperNSH/biometrics and wake-lock, so the SuperNSH set reads as one.
 
 ## Raw identifiers; no marketing-name table in v0.1
 
@@ -51,14 +51,14 @@ That is every failure the library can meet. There are no arguments to refuse (no
 ## App info on web and desktop Linux
 
 - Rust crate: the browser has no bundle, and desktop Linux has none an exe in `/usr/local` could read. The crate has no source there and resolves `ERR_DEVICE_INFO_NOT_AVAILABLE`. NSH 0.6.0 gave Rust no build metadata; NSH 0.7.1 does, as `nsh_core::element::app_info()` (checked 2026-11-25), which this crate does not read yet. `appInfo()` also exists in the JavaScript runtime (`crates/nsh-js/src/env.rs`, `crates/nsh-bundler/src/bundle.rs`).
-- TypeScript package: `rustBackend()` falls back to that `appInfo()` (`nsh.json`'s `id`, `name`, `version` and `build`) on web and desktop Linux when the crate answers `ERR_DEVICE_INFO_NOT_AVAILABLE`, so a TSX app gets `appName`, `packageName`, `version` and `buildNumber` there; `buildSignature` and `installerStore` stay null. A backend failure is never hidden by the fallback. Tests: `tests/build.test.ts`, unrun until CI (AGENTS.md forbids local runs).
+- TypeScript package: `rustBackend()` falls back to that `appInfo()` (`nsh.json`'s `id`, `name`, `version` and `build`) on web and desktop Linux when the crate answers `ERR_DEVICE_INFO_NOT_AVAILABLE`, so a TSX app gets `appName`, `packageName`, `version` and `buildNumber` there; `buildSignature` and `installerStore` stay null. A backend failure is never hidden by the fallback. Tests: `examples/tsx-app/tests/build.test.ts`, unrun until CI (AGENTS.md forbids local runs).
 - A Rust-only app on web or Linux still ships its own constants until NSH exposes build metadata to Rust.
 
 Model and OS version work on both; only the crate's app info is the gap. The two rows are Partial in [parity.md](parity.md).
 
 ## Versions
 
-Each direct dependency is the newest stable release confirmed on crates.io at implementation time; `crates/nsh-device-info/Cargo.toml` is the record. The lines the code needs: nsh-core 0.8.0, thiserror 2, os_info 3 on the desktop targets, objc2-foundation 0.3 and libc on Apple, objc2-ui-kit 0.3 on iOS, jni 0.22 and ndk-context 0.1 on Android, windows 0.62 on Windows, web-sys 0.3 / js-sys 0.3 / wasm-bindgen 0.2 / wasm-bindgen-futures 0.4 on wasm — 0.4, not 0.2, because the futures crate's 0.2 series is unbuildable here (0.2.22 predates `JsFuture` and hard-depends on js-sys 0.2 / futures 0.1), and 0.4 is the lockstep series of the wasm-bindgen 0.2 / js-sys 0.3 pins. web-sys itself ships only `Navigator` and `Window`: its UA-CH types are gated behind `--cfg=web_sys_unstable_apis`, which no NSH build passes, so `platform/web.rs` reaches `navigator.userAgentData` through js-sys `Reflect`.
+Each direct dependency is the newest stable release confirmed on crates.io at implementation time; `Cargo.toml` is the record. The lines the code needs: nsh-core 0.8.1, thiserror 2, os_info 3 on the desktop targets, objc2-foundation 0.3 and libc on Apple, objc2-ui-kit 0.3 on iOS, jni 0.22 and ndk-context 0.1 on Android, windows 0.62 on Windows, web-sys 0.3 / js-sys 0.3 / wasm-bindgen 0.2 / wasm-bindgen-futures 0.4 on wasm — 0.4, not 0.2, because the futures crate's 0.2 series is unbuildable here (0.2.22 predates `JsFuture` and hard-depends on js-sys 0.2 / futures 0.1), and 0.4 is the lockstep series of the wasm-bindgen 0.2 / js-sys 0.3 pins. web-sys itself ships only `Navigator` and `Window`: its UA-CH types are gated behind `--cfg=web_sys_unstable_apis`, which no NSH build passes, so `platform/web.rs` reaches `navigator.userAgentData` through js-sys `Reflect`.
 
 ## References
 

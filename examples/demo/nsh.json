@@ -1,0 +1,11 @@
+{
+  "name": "Device info demo",
+  "id": "dev.supernsh.deviceinfo.demo",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {},
+  "dependencies": {
+    "nsh-device-info": { "path": "../.." }
+  }
+}

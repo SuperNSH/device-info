@@ -4,14 +4,14 @@ This library answers three questions for a Native Shell app: which device (`Mode
 
 ## Goals
 
-The library reports device model, OS version and app version for Native Shell apps, on iOS, Android, macOS, Windows, Linux and web. Every behavior exists twice — in the Rust crate at `crates/nsh-device-info` and the TypeScript package at `packages/nsh-device-info` — with a test in both. The TypeScript side is the `nsh-device-info/native` module over the same Rust facade, not a second implementation: a behavior counts as done when both tests pin it.
+The library reports device model, OS version and app version for Native Shell apps, on iOS, Android, macOS, Windows, Linux and web. Every behavior exists twice — in the Rust crate at the repository root (`src/`) and the TypeScript module at `tsx/` — with a test in both. The TypeScript side is the `nsh-device-info/native` module over the same Rust facade, not a second implementation: a behavior counts as done when both tests pin it.
 
 ## Acceptance criteria
 
 - Every call resolves exactly once: a value or a coded error, never both, never neither. These are quick platform reads with nothing for the user to dismiss, so there is no cancel path — and none is owed.
 - No panic and no hang on any input. The library takes no arguments; the inputs that can hurt it are the platform's own answers — a missing bundle key, an unreadable source, a reduced browser. Each lands in a value, a `None`/`null`, or a coded error.
 - No caching. An OS version can change between releases while the app runs, so every call reads the backend again; the facade keeps no memo and no field.
-- Each behavior has its named test in Rust (`crates/nsh-device-info/tests/`, plus the inline tests the table below names) and in TypeScript (`packages/nsh-device-info/tests/`).
+- Each behavior has its named test in Rust (`tests/`, plus the inline tests the table below names) and in TypeScript (`examples/tsx-app/tests/`).
 - The gates pass on GitHub CI and never run on a developer machine: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets`, `nsh check`, `nsh test`. A claim with no passing run is unverified.
 
 ## Errors
@@ -27,7 +27,7 @@ The library reports device model, OS version and app version for Native Shell ap
 
 ## Edge cases
 
-One row per canonical test; the test names are the map the other docs cite. Rust names are the snake_case functions, in `crates/nsh-device-info/tests/` unless the row names an inline test; TypeScript names are the `it("...")` sentences in `packages/nsh-device-info/tests/`.
+One row per canonical test; the test names are the map the other docs cite. Rust names are the snake_case functions, in `tests/` unless the row names an inline test; TypeScript names are the `it("...")` sentences in `examples/tsx-app/tests/`.
 
 | # | Edge case | Rust test | TypeScript test |
 |---|---|---|---|
