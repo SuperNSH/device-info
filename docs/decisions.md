@@ -4,7 +4,7 @@ Each entry says what was chosen and why. [goals.md](goals.md) states the accepta
 
 ## NSH 0.8.1 is the pinned version
 
-This repo's brief names no NSH version; the pin comes from the SuperNSH set's brief ("NSH crates are `0.4.0`", `.refs/biometrics/docs/brief.md`), whose research notes this repo's brief defers to. The library stays on the released crate: it started on `nsh-core = "0.4.0"`, the version SuperNSH/biometrics pinned, and moved to `nsh-core = "0.5.0"` from crates.io, the version CI installs, with the SuperNSH set on 2026-11-11, then to the 0.5.1 bug-fix release (no API changes) on 2026-11-16, then to 0.6.0 on 2026-11-18, to 0.7.1 on 2026-11-25, to 0.8.0 on 2026-12-02, and to 0.8.1 on 2026-12-05. Nothing here needs the unreleased `main` branch: the reads need no manifest key and no permission — `utsname`, `UIDevice` and `NSBundle` on Apple, `android.os.Build` and the package manager on Android, an `HKLM` registry read on Windows, the DMI files under `/sys` on Linux, UA-CH in the browser. The `ios.infoPlist` trouble biometrics hit does not apply.
+This repo's brief names no NSH version; its research notes defer to the SuperNSH set's, which pinned `0.4.0` when this library started. The library stays on the released crate: it started on `nsh-core = "0.4.0"`, the version SuperNSH/biometrics pinned, and moved to `nsh-core = "0.5.0"` from crates.io, the version CI installs, with the SuperNSH set on 2026-11-11, then to the 0.5.1 bug-fix release (no API changes) on 2026-11-16, then to 0.6.0 on 2026-11-18, to 0.7.1 on 2026-11-25, to 0.8.0 on 2026-12-02, and to 0.8.1 on 2026-12-05. Nothing here needs the unreleased `main` branch: the reads need no manifest key and no permission — `utsname`, `UIDevice` and `NSBundle` on Apple, `android.os.Build` and the package manager on Android, an `HKLM` registry read on Windows, the DMI files under `/sys` on Linux, UA-CH in the browser. The `ios.infoPlist` trouble biometrics hit does not apply.
 
 ## os_info 3 for the desktop version, native APIs for the model
 
@@ -46,13 +46,13 @@ device_info_plus documents each cached answer as "This information does not chan
 - `ERR_DEVICE_INFO_NOT_AVAILABLE` — the target has no source for the answer.
 - `ERR_DEVICE_INFO_BACKEND` — the source exists and the read failed.
 
-That is every failure the library can meet. There are no arguments to refuse (no invalid-argument code), no system prompt to dismiss (no cancel code) and nothing slow enough to time out — each call is one platform read. The same two codes and the same English messages appear on the TypeScript side; the platform status rides along when the platform reports one.
+That is every failure the library can meet. There are no arguments to refuse (no invalid-argument code), no system prompt to dismiss (no cancel code) and nothing slow enough to time out — each call is one platform read. The same two codes and the same English messages appear on the TypeScript side; the Rust error also carries the platform status when the platform reports one.
 
 ## App info on web and desktop Linux
 
-- Rust crate: the browser has no bundle, and desktop Linux has none an exe in `/usr/local` could read. The crate has no source there and resolves `ERR_DEVICE_INFO_NOT_AVAILABLE`. NSH 0.6.0 gave Rust no build metadata; NSH 0.7.1 does, as `nsh_core::element::app_info()` (checked 2026-11-25), which this crate does not read yet. `appInfo()` also exists in the JavaScript runtime (`crates/nsh-js/src/env.rs`, `crates/nsh-bundler/src/bundle.rs`).
-- TypeScript package: `rustBackend()` falls back to that `appInfo()` (`nsh.json`'s `id`, `name`, `version` and `build`) on web and desktop Linux when the crate answers `ERR_DEVICE_INFO_NOT_AVAILABLE`, so a TSX app gets `appName`, `packageName`, `version` and `buildNumber` there; `buildSignature` and `installerStore` stay null. A backend failure is never hidden by the fallback. Tests: `examples/tsx-app/tests/build.test.ts`, unrun until CI (AGENTS.md forbids local runs).
-- A Rust-only app on web or Linux still ships its own constants until NSH exposes build metadata to Rust.
+- Rust crate: the browser has no bundle, and desktop Linux has none an exe in `/usr/local` could read. The crate has no source there and resolves `ERR_DEVICE_INFO_NOT_AVAILABLE`. NSH 0.7.1 and later expose build metadata to Rust as `nsh_core::element::app_info()`, which this crate does not read yet. `appInfo()` also exists in the JavaScript runtime (`crates/nsh-js/src/env.rs`, `crates/nsh-bundler/src/bundle.rs`).
+- TypeScript package: `rustBackend()` falls back to that `appInfo()` (`nsh.json`'s `id`, `name`, `version` and `build`) on web and desktop Linux when the crate answers `ERR_DEVICE_INFO_NOT_AVAILABLE`, so a TSX app gets `appName`, `packageName`, `version` and `buildNumber` there; `buildSignature` and `installerStore` stay null. A backend failure is never hidden by the fallback. Tests: `examples/tsx-app/tests/build.test.ts`; AGENTS.md keeps test runs in CI.
+- A Rust-only app on web or Linux still ships its own constants until this crate reads the runtime's build metadata.
 
 Model and OS version work on both; only the crate's app info is the gap. The two rows are Partial in [parity.md](parity.md).
 
