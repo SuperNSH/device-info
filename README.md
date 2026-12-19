@@ -49,7 +49,7 @@ Add the crate to `Cargo.toml`:
 
 ```toml
 [dependencies]
-nsh-device-info = "0.2"
+nsh-device-info = "0.3"
 ```
 
 ```rust
