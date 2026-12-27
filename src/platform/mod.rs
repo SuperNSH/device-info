@@ -74,7 +74,7 @@ fn engine_app_info() -> Option<nsh_core::platform::AppInfo> {
     nsh_core::element::app_info()
 }
 
-#[cfg(any(target_vendor = "apple", target_os = "android", target_os = "windows"))]
+#[cfg(any(target_os = "macos", target_os = "android", target_os = "windows"))]
 fn hex_uppercase(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }

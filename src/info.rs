@@ -21,12 +21,12 @@ pub struct AppInfo {
     pub installer_store: Option<String>,
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(crate) fn from_os_info(info: &os_info::Info) -> OsVersion {
     from_os_version(info.version())
 }
 
-#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+#[cfg(any(target_os = "windows", target_os = "linux"))]
 fn from_os_version(version: &os_info::Version) -> OsVersion {
     match version {
         os_info::Version::Semantic(major, minor, patch) => OsVersion {
@@ -78,7 +78,7 @@ mod tests {
         assert_eq!(AppInfo::default().installer_store, None);
     }
 
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     #[test]
     fn from_os_info_maps_every_version_variant() {
         let semantic = from_os_version(&os_info::Version::Semantic(15, 2, 7));
@@ -122,7 +122,7 @@ mod tests {
         );
     }
 
-    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
     #[test]
     fn from_os_info_reads_an_infos_version() {
         let unknown = from_os_info(&os_info::Info::unknown());
