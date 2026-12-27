@@ -201,8 +201,7 @@ jobs:
         shell: pwsh
         run: |
           nsh package App.tsx --target windows --app-version 1.2.3 --build 45 --out "$env:RUNNER_TEMP\out"
-          $exe = Get-ChildItem -Recurse "$env:RUNNER_TEMP\out" -Filter *.exe | Select-Object -First 1
-          $env:DEVICE_INFO_PACKAGED_EXE = $exe.FullName
+          $env:DEVICE_INFO_PACKAGED_EXE = "$env:RUNNER_TEMP\out\Device info check\Device info check.exe"
           cargo test -p nsh-device-info --lib packaged_exe -- --ignored
 
   ios:
