@@ -69,19 +69,20 @@ pub async fn summary() -> Result<String, DeviceInfoError> {
 
 | Platform | Model | OS version | App info |
 | --- | --- | --- | --- |
-| iOS | `utsname.machine` | `UIDevice.systemVersion` | `NSBundle` |
-| macOS | sysctl `hw.model` | `os_info` | `NSBundle` |
+| iOS | `utsname.machine` | `NSProcessInfo` | `NSBundle` |
+| macOS | sysctl `hw.model`, and the product name on Apple silicon | `NSProcessInfo` | `NSBundle` |
 | Android | `Build.MODEL` | API level and release string | Package manager |
-| Windows | `SystemProductName` from the registry | `os_info` | The exe's version resource |
-| Linux | DMI product name or device tree model | `os_info` | TSX only, from build metadata |
-| Web | UA-CH `model` where the browser has it | UA-CH, else the user agent | TSX only, from build metadata |
+| Windows | `SystemProductName` from the registry | `os_info` | The exe's version resource, with the app's id |
+| Linux | DMI product name or device tree model | `os_info` | NSH's metadata from `nsh.json` |
+| Web | UA-CH `model` where the browser has it | UA-CH, else the user agent | NSH's metadata from `nsh.json` |
 
 ## Limits
 
-- `name` on the model is `null` on every built-in backend. Use `identifier`.
+- `name` on the model is `null` except on Apple silicon Macs. iOS has [no public API](https://developer.apple.com/documentation/uikit/uidevice/model) for a marketing name. Use `identifier`.
 - On Android, `major` is the API level, not the Android version. The version string is in `full`.
-- The Rust crate fails `app_info` with `ERR_DEVICE_INFO_NOT_AVAILABLE` on Linux and the web.
-- Signing digest and installer store are filled in on Android only.
-- The Apple, Android and web code compiles in CI but has not run on a device, simulator or browser there.
+- `buildSignature` is filled on Android, signed macOS apps and signed Windows exes. iOS, Linux and the web have no public way to read it.
+- `installerStore` is `null` for a plain Windows exe, a Linux package other than Flatpak or Snap, and the web. There is no record of who installed those.
+- A browser's version numbers differ from the native ones.
+- Builds and passes tests in CI. Not yet tried on a real device.
 
-See the [parity notes](https://github.com/SuperNSH/device-info/blob/master/docs/parity.md) for each reference field.
+See the [parity notes](https://github.com/SuperNSH/device-info/blob/master/docs/parity.md) for each reference field, and the [README](https://github.com/SuperNSH/device-info#platforms) for every value per platform.

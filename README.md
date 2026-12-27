@@ -4,7 +4,7 @@ Device model, OS version and app version for [Native Shell](https://nsh.dev) app
 
 What it does:
 
-- Reports the hardware model identifier exactly as the platform gives it, with no bundled marketing-name table.
+- Reports the hardware model identifier exactly as the platform gives it, and a model name where the OS has one. No bundled marketing-name table.
 - Reports the OS version as `major`, `minor` and a `full` string, so a Linux `Custom` or `Rolling` version keeps its text.
 - Reports the app's name, package name, version and build number, plus the build signature and installer store where the platform serves them.
 - Reads the backend on every call: an OS update while the app runs is visible to the next call.
@@ -94,29 +94,51 @@ const system = await info.osVersion();
 const app = await info.appInfo();
 ```
 
-On web and desktop Linux the Rust crate has no app bundle to read, so `appInfo()` rejects with `ERR_DEVICE_INFO_NOT_AVAILABLE`; `rustBackend()` then fills name, id, version and build from the runtime's own build metadata. A backend failure is never hidden by that fallback. `memoryBackend()` from `nsh-device-info/memory` is the test double, with the same seeded values and read counters as `MockBackend`.
+Where the platform has no record of the app (the web, Linux, and macOS or Windows runs with no bundle or version resource), `app_info()` in Rust and `appInfo()` in TSX both answer with NSH's own metadata: the name, id, version and build from `nsh.json`. A backend failure is never hidden by that fallback. A Rust app gets the metadata only on the engine thread, so call `app_info()` from the app's own tasks, not from a thread you started. `memoryBackend()` from `nsh-device-info/memory` is the test double, with the same seeded values and read counters as `MockBackend`.
 
 `examples/demo` is a complete app that shows all three answers and refreshes them. `examples/tsx-app` holds the TSX example and `nsh test` suite, and `examples/rust-app` holds the Rust example and headless test.
 
 ## Platforms
 
-| Platform | Model | OS version | App info |
+| Platform | Model identifier | OS version | App info |
 |---|---|---|---|
-| iOS | `utsname.machine`, raw | `UIDevice.systemVersion` | `NSBundle`: display name, bundle id, short version, build |
-| Android | `Build.MODEL`, raw | `SDK_INT` in `major` and `RELEASE` in `full` | the package manager: label, package, `versionName`, `versionCode`, installer and signing digest |
-| macOS | sysctl `hw.model`, raw | os_info | `NSBundle`, as on iOS |
-| Windows | the firmware's `SystemProductName` registry value, raw | os_info | the exe's version resource (`FileVersion`) |
-| Linux | the DMI product name, or the device tree's `model` on ARM boards | os_info | not in the crate; the TSX package answers from the runtime's build metadata |
-| Web | UA-CH `model` where the browser serves it | UA-CH `platformVersion`, else a best-effort user-agent parse | not in the crate; the TSX package answers from the runtime's build metadata |
+| iOS | `utsname.machine`, raw | `NSProcessInfo.operatingSystemVersion` | `NSBundle`: display name, bundle id, short version, build |
+| Android | `Build.MODEL`, raw | `SDK_INT` in `major` and `RELEASE` in `full` | the package manager: label, package, `versionName`, `versionCode` |
+| macOS | sysctl `hw.model`, raw | `NSProcessInfo.operatingSystemVersion` | `NSBundle`, as on iOS |
+| Windows | the firmware's `SystemProductName` registry value, raw | os_info | the exe's version resource: `ProductVersion`, and the build from `FileVersion`; the package name is the app's id from `nsh.json` |
+| Linux | the DMI product name, or the device tree's `model` on ARM boards | os_info | NSH's metadata |
+| Web | UA-CH `model` where the browser serves it | UA-CH `platformVersion`, else a best-effort user-agent parse | NSH's metadata |
 
-The Apple, Android and web bridges are compiled and linted for their targets in CI. Their inline helper tests run on the host where they can; what the real APIs return is the platform's behavior, and no CI runner has executed those bridges on a device, simulator or browser. [docs/parity.md](docs/parity.md) tracks the evidence.
+In a development build (`nsh run`, `nsh dev`, `nsh test`) the app runs inside NSH's host, so the name, version and build number come from `nsh.json`.
+
+### Model name, signature and installer store
+
+| Platform | `name` | `buildSignature` | `installerStore` |
+|---|---|---|---|
+| iOS | `null`: [no public API](https://developer.apple.com/documentation/uikit/uidevice/model) | `null`: [reading your own signature is macOS only](https://developer.apple.com/documentation/security/seccodecopysigninginformation(_:_:_:)) | `com.apple` (App Store), `com.apple.testflight`, `com.apple.simulator`; `null` for development and ad hoc builds |
+| Android | `null`: `Build` has no marketing name | SHA-256 of the current signing certificate, upper-case hex | the package that installed the app, such as `com.android.vending` |
+| macOS | the registry's `product-name` on Apple silicon; `null` on Intel, which has none | SHA-256 of the signing certificate; `null` for unsigned and ad hoc builds | `com.apple` (Mac App Store), `com.apple.testflight`; else `null` |
+| Windows | `null`: the firmware gives only the product name in `identifier` | SHA-256 of the exe's Authenticode certificate; `null` when unsigned | `Store`, `Developer`, `Enterprise` or `System` for [a packaged app](https://learn.microsoft.com/en-us/uwp/api/windows.applicationmodel.packagesignaturekind); `null` for a plain exe |
+| Linux | `null` | `null`: [ELF has no executable signature](https://refspecs.linuxfoundation.org/elf/elf.pdf) | `flatpak` or `snap`; else `null` |
+| Web | `null` | `null` | `null` |
+
+The crate does not read the name a user gave their device ([`Settings.Global.DEVICE_NAME`](https://developer.android.com/reference/android/provider/Settings.Global#DEVICE_NAME) on Android). It can hold a person's name.
+
+### The web's version numbers differ
+
+A browser does not give the native numbers.
+
+- Chromium on Windows reports `platformVersion`, not the Windows version: [13 or more is Windows 11, 1 to 10 is Windows 10](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11).
+- Chromium on Linux reports an empty `platformVersion`, so all three fields are zero or `null`.
+- Safari and Firefox have no UA-CH, and their user agents [freeze the OS version](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/User-agent_reduction), for example macOS 10.15 and Windows 10.0 on newer systems.
 
 ## Layout
 
 - `src/`: the Rust crate and native module — facade, errors, mock backend, and the platform bridges under `src/platform/`.
 - `tsx/`: the TypeScript API — `index.ts`, `errors.ts`, `types.ts`, `backend.ts`, `build.ts`, `rust.ts`, `memory.ts`.
-- `tests/`: Rust integration tests (`facade.rs`, `errors.rs`).
+- `tests/`: Rust integration tests (`facade.rs`, `errors.rs`, `real.rs`).
 - `examples/demo/`: NSH demo app packaged for all nine targets.
+- `examples/device-check/`: the app CI runs on every platform to check the real backend.
 - `examples/tsx-app/`: TSX example and pure `nsh test` suite.
 - `examples/rust-app/`: Rust example and `nsh_testing::Headless` test.
 - `docs/`: `brief.md`, `goals.md`, `decisions.md`, `parity.md`.
@@ -126,14 +148,17 @@ The Apple, Android and web bridges are compiled and linted for their targets in 
 CI runs on every push to `master` and on pull requests:
 
 - **Format**: `cargo fmt --all -- --check` for the root crate and `examples/rust-app`.
-- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the test suite for `nsh-device-info` and `examples/rust-app`.
+- **Rust** on Linux, macOS and Windows: Clippy with `-D warnings` over all targets and the tests for `nsh-device-info` and `examples/rust-app`. `tests/real.rs` reads the runner's own model and OS version.
+- **Device**: `examples/device-check` opens with the real backend and its values are checked, on Linux, macOS, Windows and headless Chrome. The Windows job also packages the app and reads the packaged exe's version.
+- **iOS simulator**: the crate's tests and the same app check.
+- **Android emulator**, API 27 and 34: the crate's tests and the same app check. The signing digest is compared with what `apksigner` reports.
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks all three exports.
-- **Cross-check** for iOS, the iOS simulator, Android and wasm: Clippy for each target, which compiles each platform's code. The two iOS targets run in the macOS Rust job.
+- **Cross-check** for Android and wasm, and for iOS in the macOS Rust job: Clippy over all targets.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
 - **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 is installed with its official installer, `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The six that need no Mac are published first; the Apple ones follow.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/device-info/.
 
-CI does **not** execute the Apple, Android or web bridges on a device, simulator or browser. It compiles them for their targets and runs the inline helpers that do not need the platform. [docs/parity.md](docs/parity.md) tracks the evidence.
+Builds and passes tests in CI. Not yet tried on a real device. A simulator, an emulator and hosted runners do not prove what a real phone reports, or the store values of an app installed from a store, a Flatpak, a Snap or an MSIX package. [docs/parity.md](docs/parity.md) tracks the evidence.
 
 ## Development
 
