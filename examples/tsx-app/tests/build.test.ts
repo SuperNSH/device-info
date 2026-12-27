@@ -1,11 +1,22 @@
 import { expect, test as it } from "nsh/test";
 import { DeviceInfoError, appInfoFromBuild, appInfoWithBuildFallback } from "nsh-device-info";
-import type { AppInfo } from "nsh-device-info";
+import type { AppInfo, BuildInfo, Os } from "nsh-device-info";
 
 const build = { id: "dev.supernsh.notes", name: "Notes", version: "2.3.0", build: 42 };
+const nothing = { id: null, name: null, version: null, build: null };
 const unavailable = async (): Promise<AppInfo> => {
   throw new DeviceInfoError("ERR_DEVICE_INFO_NOT_AVAILABLE");
 };
+const host: AppInfo = {
+  appName: "Host",
+  packageName: "host",
+  version: "0.1.0",
+  buildNumber: "1",
+  buildSignature: "AB",
+  installerStore: "store",
+};
+const answered = (app: AppInfo, os: Os, built: BuildInfo) => appInfoWithBuildFallback(async () => app, os, () => built);
+const SYSTEMS: Os[] = ["ios", "android", "macos", "windows", "linux", "web"];
 
 it("build metadata becomes app info with the empty string for a missing key", () => {
   expect(appInfoFromBuild(build)).toEqual({
@@ -16,7 +27,7 @@ it("build metadata becomes app info with the empty string for a missing key", ()
     buildSignature: null,
     installerStore: null,
   });
-  expect(appInfoFromBuild({ id: null, name: null, version: null, build: null })).toEqual({
+  expect(appInfoFromBuild(nothing)).toEqual({
     appName: "",
     packageName: "",
     version: "",
@@ -26,29 +37,44 @@ it("build metadata becomes app info with the empty string for a missing key", ()
   });
 });
 
-it("web and linux answer app info from the build when the crate has no source", async () => {
-  for (const os of ["web", "linux"] as const) {
+it("a platform with no source answers from the build", async () => {
+  for (const os of SYSTEMS) {
     const info = await appInfoWithBuildFallback(unavailable, os, () => build);
-    expect(info.version).toBe("2.3.0");
-    expect(info.packageName).toBe("dev.supernsh.notes");
+    expect(info).toEqual(appInfoFromBuild(build));
   }
 });
 
-it("a platform with a crate source never reads the build", async () => {
-  const crate: AppInfo = { appName: "Crate", packageName: "p", version: "1", buildNumber: "7", buildSignature: null, installerStore: null };
-  let reads = 0;
-  const read = () => {
-    reads += 1;
-    return build;
-  };
-  expect(await appInfoWithBuildFallback(async () => crate, "web", read)).toEqual(crate);
-  await expect(appInfoWithBuildFallback(unavailable, "macos", read)).rejects.toMatchObject({
+it("no source and no build stays not available", async () => {
+  await expect(appInfoWithBuildFallback(unavailable, "linux", () => nothing)).rejects.toMatchObject({
     code: "ERR_DEVICE_INFO_NOT_AVAILABLE",
   });
-  expect(reads).toBe(0);
 });
 
-it("a backend failure on web is not hidden by the build", async () => {
+it("a release build keeps the platform answer", async () => {
+  expect(await answered(host, "macos", { ...build, development: false })).toEqual(host);
+});
+
+it("a development build reports the app, not its host", async () => {
+  expect(await answered(host, "macos", { ...build, development: true })).toEqual({
+    appName: "Notes",
+    packageName: "host",
+    version: "2.3.0",
+    buildNumber: "42",
+    buildSignature: "AB",
+    installerStore: "store",
+  });
+});
+
+it("windows takes the package name from the app id", async () => {
+  expect(await answered(host, "windows", build)).toEqual({ ...host, packageName: "dev.supernsh.notes" });
+});
+
+it("fields the platform left empty come from the build", async () => {
+  const storeOnly = { ...appInfoFromBuild(nothing), installerStore: "flatpak" };
+  expect(await answered(storeOnly, "linux", build)).toEqual({ ...appInfoFromBuild(build), installerStore: "flatpak" });
+});
+
+it("a backend failure is not hidden by the build", async () => {
   await expect(
     appInfoWithBuildFallback(
       async () => {
