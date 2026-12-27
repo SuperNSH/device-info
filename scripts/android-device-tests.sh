@@ -11,7 +11,7 @@ cargo test -p nsh-device-info --target x86_64-linux-android --all-features --no-
 
 cd examples/device-check
 log="$RUNNER_TEMP/device.log"
-nsh test --target android tests 2>&1 | tee "$log"
+nsh test --target android 2>&1 | tee "$log"
 
 apk=$(adb shell pm path com.longbridge.nsh.host | head -n 1 | tr -d '\r' | sed 's/^package://')
 adb pull "$apk" "$RUNNER_TEMP/host.apk"

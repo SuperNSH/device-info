@@ -194,7 +194,7 @@ jobs:
       - name: The real backend, through the app
         working-directory: examples/device-check
         shell: bash
-        run: nsh test --target ${{ matrix.target }} ${{ matrix.target != 'web' && '--headless' || '' }} tests
+        run: nsh test --target ${{ matrix.target }} ${{ matrix.target != 'web' && '--headless' || '' }}
       - name: A packaged exe reports its own version
         if: runner.os == 'Windows'
         working-directory: examples/device-check
@@ -240,7 +240,7 @@ jobs:
         run: cargo test -p nsh-device-info --target aarch64-apple-ios-sim --all-features --no-fail-fast
       - name: The real backend, through the app
         working-directory: examples/device-check
-        run: nsh test --target ios tests
+        run: nsh test --target ios
 
   android:
     name: android (API ${{ matrix.api }})
