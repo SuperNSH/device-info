@@ -194,11 +194,15 @@ fn version_strings(exe: &Path) -> Result<(String, String), DeviceInfoError> {
 
 fn read_app_info() -> Result<AppInfo, DeviceInfoError> {
     let exe = env::current_exe().map_err(|_| not_available())?;
-    let (version, product_name) = version_strings(&exe)?;
+    app_info_of(&exe)
+}
+
+fn app_info_of(exe: &Path) -> Result<AppInfo, DeviceInfoError> {
+    let (version, product_name) = version_strings(exe)?;
     let build_number = last_version_part(&version).to_owned();
     Ok(AppInfo {
-        app_name: app_name(&product_name, &exe),
-        package_name: file_stem(&exe),
+        app_name: app_name(&product_name, exe),
+        package_name: file_stem(exe),
         version,
         build_number,
         build_signature: None,
@@ -223,6 +227,18 @@ impl Backend for NativeBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "reads the exe CI packages"]
+    fn packaged_exe_reports_the_app_version() {
+        let exe = env::var_os("DEVICE_INFO_PACKAGED_EXE")
+            .expect("DEVICE_INFO_PACKAGED_EXE names the packaged exe");
+        let app = app_info_of(Path::new(&exe)).expect("the packaged exe has a version resource");
+        assert_eq!(
+            (app.version.as_str(), app.build_number.as_str()),
+            ("1.2.3", "45")
+        );
+    }
 
     #[test]
     fn the_release_keys_name_the_right_fields() {

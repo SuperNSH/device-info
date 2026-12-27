@@ -1,0 +1,11 @@
+{
+  "name": "Device info check",
+  "id": "dev.supernsh.deviceinfo.check",
+  "version": "1.2.3",
+  "build": 45,
+  "entry": "App.tsx",
+  "capabilities": {},
+  "dependencies": {
+    "nsh-device-info": { "path": "../.." }
+  }
+}
