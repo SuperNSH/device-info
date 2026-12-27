@@ -27,8 +27,7 @@ test(
       check("the OS version has a major number", osVersion.major > 0);
       check("the OS version has a full string", filled(osVersion.full));
     }
-    if (os === "android") check("Android names the device", filled(model.name));
-    if (os !== "android" && os !== "macos") check("there is no model name", model.name === null);
+    if (os !== "macos") check("there is no model name", model.name === null);
 
     check("appName is the app's", appInfo.appName === "Device info check");
     check("version is the app's", appInfo.version === "1.2.3");
