@@ -45,7 +45,6 @@ test(
     }
 
     expect(wrong).toEqual([]);
-    await app.close();
   },
   240000,
 );
