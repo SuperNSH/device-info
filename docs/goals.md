@@ -9,7 +9,7 @@ The library reports device model, OS version and app version for Native Shell ap
 ## Acceptance criteria
 
 - Every call resolves exactly once: a value or a coded error, never both, never neither. These are quick platform reads with nothing for the user to dismiss, so there is no cancel path — and none is owed.
-- No panic and no hang on any input. The library takes no arguments; the inputs that can hurt it are the platform's own answers — a missing bundle key, an unreadable source, a reduced browser. Each lands in a value, a `None`/`null`, or a coded error.
+- No panic and no hang on any input. The library takes no arguments; the inputs that can hurt it are the platform's own answers — a missing bundle key, an unreadable source, a reduced browser. Each lands in a value, a `None`/`null`, or a coded error. The one read that can start other programs, the Linux OS version, is bounded at ten seconds.
 - No caching. An OS version can change between releases while the app runs, so every call reads the backend again; the facade keeps no memo and no field.
 - Each behavior has its named test in Rust (`tests/`, plus the inline tests the table below names) and in TypeScript (`examples/tsx-app/tests/`); the rows below say where a test cannot exist.
 - The gates pass on GitHub CI and never run on a developer machine: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --all-targets`, `nsh check`, `nsh test`. A claim with no passing run is unverified.
@@ -20,7 +20,7 @@ The library reports device model, OS version and app version for Native Shell ap
 
 | Kind | Code | Message | When |
 |---|---|---|---|
-| `NotAvailable` | `ERR_DEVICE_INFO_NOT_AVAILABLE` | Device information is not available on this platform. | The target has no source for the answer: any target beyond the six, the Rust crate's app info on web and desktop Linux (the TSX package answers from build metadata there). |
+| `NotAvailable` | `ERR_DEVICE_INFO_NOT_AVAILABLE` | Device information is not available on this platform. | Neither the platform nor NSH's build metadata has a source for the answer: a target beyond the six, or app info read outside the engine on the web or Linux. |
 | `Backend` | `ERR_DEVICE_INFO_BACKEND` | The platform's device information service failed. | The source exists and the read failed. |
 
 `DeviceInfoError` carries the kind, the code and an optional platform status (`status()`; `with_status(i64)` sets it), kept when the platform reports one. Display shows the message and nothing else: no reason text, no user data. A TypeScript call rejects with the same code and message.
@@ -37,7 +37,7 @@ One row per canonical test; the test names are the map the other docs cite. Rust
 | 4 | App version must match `CFBundleShortVersionString` and `versionName`. The keys are exactly what package_info_plus reads; a missing key is the empty string, a missing source is a coded error. | `the_release_keys_name_the_right_fields` (inline key-constant tests in `apple.rs`, `android.rs`, `windows.rs`) | no TS test — Rust-only inline key-constant tests |
 | 5 | A target beyond the six has no source: the unsupported backend answers every query with `NotAvailable`. | `an_unsupported_target_reports_not_available` | "an unsupported target reports not available" |
 | 6 | A platform read fails. The references throw a `PlatformException` or reject; here the call resolves `ERR_DEVICE_INFO_BACKEND` with the platform status kept when there is one. | `a_platform_failure_carries_the_backend_code_and_status` | "a platform failure carries the backend code and status" |
-| 7 | Partial data: a reduced browser, a container without DMI, a Mac with no name of its own. Missing data is `None`/`null`, never an error. | `partial_data_is_none_not_an_error` | "partial data is null not an error" |
+| 7 | Partial data: a reduced browser, a container without DMI, an Intel Mac with no product name. Missing data is `None`/`null`, never an error. | `partial_data_is_none_not_an_error` | "partial data is null not an error" |
 | 8 | Every kind maps to its stable code, identically in Rust and TypeScript. | `every_kind_maps_to_its_stable_code` | "every kind maps to its stable code" |
 | 9 | The facade passes through to its backend: `DeviceInfo::new()` picks the platform default, `with_backend` swaps it, and every answer is the backend's. | `the_facade_passes_through_to_its_backend` | "the facade passes through to its backend" |
 | 10 | Unknown and rolling versions keep their string: os_info's `Custom` and `Rolling`, a UA-CH `platformVersion` that parses to nothing — `(0, 0, the string or None)`. | `unknown_versions_keep_their_string` (in `tests/facade.rs`) | "unknown versions keep their string" |

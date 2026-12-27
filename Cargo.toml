@@ -22,22 +22,23 @@ path = "src/lib.rs"
 nsh-core = "0.11.1"
 thiserror = "2.0.21"
 
-[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 os_info = "3.15.0"
 
-[target.'cfg(target_vendor = "apple")'.dependencies]
-objc2-foundation = { version = "0.3.2", features = ["NSBundle", "NSString"] }
-libc = "0.2.191"
+[target.'cfg(target_os = "linux")'.dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["rt"] }
 
-[target.'cfg(target_os = "ios")'.dependencies]
-objc2-ui-kit = { version = "0.3.2", features = ["UIDevice"] }
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6.4"
+objc2-foundation = { version = "0.3.2", features = ["NSArray", "NSBundle", "NSData", "NSDictionary", "NSProcessInfo", "NSString", "NSURL"] }
+libc = "0.2.191"
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.22.4"
 ndk-context = "0.1.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_System_Registry", "Win32_Storage_FileSystem"] }
+windows = { version = "0.62.2", features = ["ApplicationModel", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Registry"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "=0.2.129"

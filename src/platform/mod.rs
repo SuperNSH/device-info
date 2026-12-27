@@ -1,5 +1,6 @@
 #[cfg(target_os = "android")]
 mod android;
+mod app_rules;
 #[cfg(target_vendor = "apple")]
 mod apple;
 #[cfg(target_os = "linux")]
@@ -19,7 +20,11 @@ mod windows;
 
 use std::sync::Arc;
 
-use crate::backend::Backend;
+use crate::{
+    backend::{Backend, BackendFuture},
+    error::DeviceInfoError,
+    info::{AppInfo, Model, OsVersion},
+};
 
 #[cfg(target_os = "android")]
 use android::NativeBackend;
@@ -41,5 +46,35 @@ use web::NativeBackend;
 use windows::NativeBackend;
 
 pub(crate) fn default_backend() -> Arc<dyn Backend> {
-    Arc::new(NativeBackend)
+    Arc::new(NshBackend(NativeBackend))
+}
+
+struct NshBackend(NativeBackend);
+
+impl Backend for NshBackend {
+    fn device_model(&self) -> BackendFuture<'_, Result<Model, DeviceInfoError>> {
+        self.0.device_model()
+    }
+
+    fn os_version(&self) -> BackendFuture<'_, Result<OsVersion, DeviceInfoError>> {
+        self.0.os_version()
+    }
+
+    fn app_info(&self) -> BackendFuture<'_, Result<AppInfo, DeviceInfoError>> {
+        Box::pin(async {
+            let build = engine_app_info();
+            let native = self.0.app_info().await;
+            app_rules::resolve(native, build, crate::current_os())
+        })
+    }
+}
+
+fn engine_app_info() -> Option<nsh_core::platform::AppInfo> {
+    nsh_core::element::engine_id()?;
+    nsh_core::element::app_info()
+}
+
+#[cfg(any(target_os = "macos", target_os = "android", target_os = "windows"))]
+fn hex_uppercase(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }

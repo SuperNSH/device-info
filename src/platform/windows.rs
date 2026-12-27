@@ -1,16 +1,25 @@
 use std::{env, ffi::c_void, iter::once, os::windows::ffi::OsStrExt, path::Path, ptr};
 
 use windows::{
+    ApplicationModel::{Package, PackageSignatureKind},
     Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR},
+    Win32::Security::Cryptography::{
+        CERT_FIND_SUBJECT_CERT, CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+        CERT_QUERY_FORMAT_FLAG_BINARY, CERT_QUERY_OBJECT_FILE, CMSG_SIGNER_CERT_INFO_PARAM,
+        CertCloseStore, CertFindCertificateInStore, CertFreeCertificateContext,
+        CryptHashCertificate2, CryptMsgClose, CryptMsgGetParam, CryptQueryObject, HCERTSTORE,
+        PKCS_7_ASN_ENCODING, X509_ASN_ENCODING,
+    },
     Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
     Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW},
-    core::PCWSTR,
+    core::{PCWSTR, w},
 };
 
 use crate::{
     backend::{Backend, BackendFuture},
     error::{DeviceInfoError, ErrorKind},
     info::{AppInfo, Model, OsVersion},
+    platform::hex_uppercase,
 };
 
 pub(crate) struct NativeBackend;
@@ -22,6 +31,7 @@ const SYSTEM_PRODUCT_NAME: &str = "SystemProductName";
 const TRANSLATION_BLOCK: &str = r"\VarFileInfo\Translation";
 
 const FILE_VERSION: &str = "FileVersion";
+const PRODUCT_VERSION: &str = "ProductVersion";
 const PRODUCT_NAME: &str = "ProductName";
 
 fn wide(value: &str) -> Vec<u16> {
@@ -151,7 +161,13 @@ fn version_string(block: &[u8], language: u16, codepage: u16, name: &str) -> Str
     string_from_wide(wide_value)
 }
 
-fn version_strings(exe: &Path) -> Result<(String, String), DeviceInfoError> {
+struct VersionStrings {
+    file_version: String,
+    product_version: String,
+    product_name: String,
+}
+
+fn version_strings(exe: &Path) -> Result<VersionStrings, DeviceInfoError> {
     let path: Vec<u16> = exe.as_os_str().encode_wide().chain(once(0)).collect();
     let filename = PCWSTR::from_raw(path.as_ptr());
     // SAFETY: `path` is NUL-terminated and outlives the call.
@@ -186,23 +202,136 @@ fn version_strings(exe: &Path) -> Result<(String, String), DeviceInfoError> {
     let (language, codepage) = translation
         .and_then(first_translation)
         .ok_or_else(not_available)?;
-    Ok((
-        version_string(&block, language, codepage, FILE_VERSION),
-        version_string(&block, language, codepage, PRODUCT_NAME),
-    ))
+    let read = |name| version_string(&block, language, codepage, name);
+    Ok(VersionStrings {
+        file_version: read(FILE_VERSION),
+        product_version: read(PRODUCT_VERSION),
+        product_name: read(PRODUCT_NAME),
+    })
+}
+
+fn app_version(product_version: &str, file_version: &str) -> String {
+    if product_version.is_empty() {
+        file_version.to_owned()
+    } else {
+        product_version.to_owned()
+    }
+}
+
+fn store_name(kind: PackageSignatureKind) -> Option<&'static str> {
+    match kind {
+        PackageSignatureKind::Store => Some("Store"),
+        PackageSignatureKind::Developer => Some("Developer"),
+        PackageSignatureKind::Enterprise => Some("Enterprise"),
+        PackageSignatureKind::System => Some("System"),
+        _ => None,
+    }
+}
+
+fn installer_store() -> Option<String> {
+    let kind = Package::Current()
+        .and_then(|package| package.SignatureKind())
+        .ok()?;
+    store_name(kind).map(str::to_owned)
+}
+
+fn signing_digest(exe: &Path) -> Option<String> {
+    let path: Vec<u16> = exe.as_os_str().encode_wide().chain(once(0)).collect();
+    let mut store = HCERTSTORE::default();
+    let mut message: *mut c_void = ptr::null_mut();
+    // SAFETY: `path` is NUL-terminated and outlives the call; the two out slots are writable.
+    unsafe {
+        CryptQueryObject(
+            CERT_QUERY_OBJECT_FILE,
+            path.as_ptr().cast(),
+            CERT_QUERY_CONTENT_FLAG_PKCS7_SIGNED_EMBED,
+            CERT_QUERY_FORMAT_FLAG_BINARY,
+            0,
+            None,
+            None,
+            None,
+            Some(&mut store),
+            Some(&mut message),
+            None,
+        )
+    }
+    .ok()?;
+    let digest = signer_digest(store, message);
+    // SAFETY: both handles came from CryptQueryObject and are closed once.
+    unsafe {
+        let _ = CryptMsgClose(Some(message));
+        let _ = CertCloseStore(Some(store), 0);
+    }
+    digest
+}
+
+fn signer_digest(store: HCERTSTORE, message: *const c_void) -> Option<String> {
+    let mut size = 0u32;
+    // SAFETY: `message` is open; no data buffer, so the call only sizes the answer.
+    unsafe { CryptMsgGetParam(message, CMSG_SIGNER_CERT_INFO_PARAM, 0, None, &mut size) }.ok()?;
+    let mut signer = vec![0u64; size.div_ceil(8) as usize];
+    // SAFETY: `signer` holds at least `size` bytes, aligned for CERT_INFO.
+    unsafe {
+        CryptMsgGetParam(
+            message,
+            CMSG_SIGNER_CERT_INFO_PARAM,
+            0,
+            Some(signer.as_mut_ptr().cast()),
+            &mut size,
+        )
+    }
+    .ok()?;
+    // SAFETY: `signer` holds the CERT_INFO just written, and `store` is open.
+    let certificate = unsafe {
+        CertFindCertificateInStore(
+            store,
+            X509_ASN_ENCODING | PKCS_7_ASN_ENCODING,
+            0,
+            CERT_FIND_SUBJECT_CERT,
+            Some(signer.as_ptr().cast()),
+            None,
+        )
+    };
+    if certificate.is_null() {
+        return None;
+    }
+    let mut digest = [0u8; 32];
+    let mut length = digest.len() as u32;
+    // SAFETY: the context is live until freed below and names `cbCertEncoded` bytes.
+    let hashed = unsafe {
+        let encoded = std::slice::from_raw_parts(
+            (*certificate).pbCertEncoded,
+            (*certificate).cbCertEncoded as usize,
+        );
+        CryptHashCertificate2(
+            w!("SHA256"),
+            0,
+            None,
+            Some(encoded),
+            Some(digest.as_mut_ptr()),
+            &mut length,
+        )
+    };
+    // SAFETY: the context came from CertFindCertificateInStore and is freed once.
+    let _ = unsafe { CertFreeCertificateContext(Some(certificate)) };
+    hashed.ok()?;
+    Some(hex_uppercase(&digest))
 }
 
 fn read_app_info() -> Result<AppInfo, DeviceInfoError> {
     let exe = env::current_exe().map_err(|_| not_available())?;
-    let (version, product_name) = version_strings(&exe)?;
-    let build_number = last_version_part(&version).to_owned();
+    app_info_of(&exe)
+}
+
+fn app_info_of(exe: &Path) -> Result<AppInfo, DeviceInfoError> {
+    let strings = version_strings(exe)?;
     Ok(AppInfo {
-        app_name: app_name(&product_name, &exe),
-        package_name: file_stem(&exe),
-        version,
-        build_number,
-        build_signature: None,
-        installer_store: None,
+        app_name: app_name(&strings.product_name, exe),
+        package_name: file_stem(exe),
+        version: app_version(&strings.product_version, &strings.file_version),
+        build_number: last_version_part(&strings.file_version).to_owned(),
+        build_signature: signing_digest(exe),
+        installer_store: installer_store(),
     })
 }
 
@@ -225,11 +354,73 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "reads the exe CI packages"]
+    fn packaged_exe_reports_the_app_version() {
+        let exe = env::var_os("DEVICE_INFO_PACKAGED_EXE")
+            .expect("DEVICE_INFO_PACKAGED_EXE names the packaged exe");
+        let app = app_info_of(Path::new(&exe)).expect("the packaged exe has a version resource");
+        assert_eq!(
+            (app.version.as_str(), app.build_number.as_str()),
+            ("1.2.3", "45")
+        );
+    }
+
+    #[test]
+    fn the_app_version_is_the_product_version() {
+        assert_eq!(app_version("1.2.3", "1.2.3.45"), "1.2.3");
+        assert_eq!(app_version("", "1.2.3.45"), "1.2.3.45");
+    }
+
+    #[test]
+    fn a_package_signature_kind_names_the_store() {
+        assert_eq!(store_name(PackageSignatureKind::Store), Some("Store"));
+        assert_eq!(
+            store_name(PackageSignatureKind::Developer),
+            Some("Developer")
+        );
+        assert_eq!(
+            store_name(PackageSignatureKind::Enterprise),
+            Some("Enterprise")
+        );
+        assert_eq!(store_name(PackageSignatureKind::System), Some("System"));
+        assert_eq!(store_name(PackageSignatureKind::None), None);
+    }
+
+    #[test]
+    fn an_unpackaged_program_has_no_installer() {
+        assert_eq!(installer_store(), None);
+    }
+
+    #[test]
+    fn an_unsigned_exe_has_no_signature() {
+        let exe = env::current_exe().expect("the test exe");
+        assert_eq!(signing_digest(&exe), None);
+    }
+
+    #[test]
+    fn the_signing_digest_is_the_signer_certificate_windows_reports() {
+        let script = "$s = Get-AuthenticodeSignature (Get-Command pwsh).Source; \
+                      (Get-Command pwsh).Source; \
+                      $s.SignerCertificate.GetCertHashString([Security.Cryptography.HashAlgorithmName]::SHA256)";
+        let output = std::process::Command::new("pwsh")
+            .args(["-NoProfile", "-Command", script])
+            .output()
+            .expect("pwsh runs");
+        let output = String::from_utf8_lossy(&output.stdout).into_owned();
+        let mut lines = output.lines().map(str::trim);
+        let exe = lines.next().expect("the path of pwsh");
+        let expected = lines.next().expect("its signer's digest").to_owned();
+        assert_eq!(expected.len(), 64);
+        assert_eq!(signing_digest(Path::new(exe)), Some(expected));
+    }
+
+    #[test]
     fn the_release_keys_name_the_right_fields() {
         assert_eq!(BIOS_KEY, r"HARDWARE\DESCRIPTION\System\BIOS");
         assert_eq!(SYSTEM_PRODUCT_NAME, "SystemProductName");
         assert_eq!(TRANSLATION_BLOCK, r"\VarFileInfo\Translation");
         assert_eq!(FILE_VERSION, "FileVersion");
+        assert_eq!(PRODUCT_VERSION, "ProductVersion");
         assert_eq!(PRODUCT_NAME, "ProductName");
     }
 

@@ -15,9 +15,19 @@ Missing data inside an answer is not an error. A missing model value is `null` (
 
 On Linux, a custom or rolling version keeps its text in `full` and reports `0` for the numbers.
 
-## App info on Linux and web
+## App info where the platform has none
 
-The crate has no app bundle to read there. In TSX, `rustBackend` then fills the name, id, version and build from the runtime's own build metadata. It does this only for the "not available" error, so a failed read still reaches you.
+The web, Linux, and a macOS or Windows run with no bundle or version resource keep no record of the app. There, `app_info` and `appInfo` answer with the name, id, version and build from `nsh.json`, through NSH's own metadata. A failed read is never hidden this way.
+
+In Rust, NSH hands that metadata to the engine thread only. Call `app_info` from a task your app spawned. From a thread you started, the call answers from the platform alone.
+
+In a development build (`nsh run`, `nsh dev`, `nsh test`) the app runs inside NSH's host, so the name, version and build number come from `nsh.json`. On Windows the package name is always the app's id.
+
+## Personal and unstable values
+
+`name` on the model is filled only on Apple silicon Macs. The crate does not read the device name a user chose.
+
+A browser gives its own version numbers. Chromium on Windows reports [13 or more for Windows 11](https://learn.microsoft.com/en-us/microsoft-edge/web-platform/how-to-detect-win11), and Safari and Firefox [freeze the version in the user agent](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/User-agent_reduction). Do not compare a web version with a native one.
 
 ## Errors
 
@@ -56,7 +66,7 @@ pub async fn version_label() -> String {
 }
 ```
 
-In Rust, `error.status()` holds the platform's status where it reports one. On iOS, call `os_version` on the main thread. From another thread it fails with `ERR_DEVICE_INFO_BACKEND`.
+In Rust, `error.status()` holds the platform's status where it reports one. Every call can be made from any thread.
 
 ## Test with seeded values
 

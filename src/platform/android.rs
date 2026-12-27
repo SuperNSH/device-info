@@ -1,23 +1,20 @@
 use std::{
-    ffi::{c_char, c_int, c_void},
     future::ready,
-    mem::transmute,
     panic::{AssertUnwindSafe, catch_unwind},
-    ptr::null_mut,
-    sync::Mutex,
 };
 
 use jni::{
     Env, JavaVM, jni_sig,
     objects::{JByteArray, JObject, JObjectArray, JString, JValue},
     strings::JNIString,
-    sys::{self, jint, jsize},
+    sys::jint,
 };
 
 use crate::{
     backend::{Backend, BackendFuture},
     error::{DeviceInfoError, ErrorKind},
     info::{AppInfo, Model, OsVersion},
+    platform::hex_uppercase,
 };
 
 pub(crate) struct NativeBackend;
@@ -27,8 +24,6 @@ const MODEL_FIELD: &str = "MODEL";
 const VERSION_CLASS: &str = "android/os/Build$VERSION";
 const SDK_INT_FIELD: &str = "SDK_INT";
 const RELEASE_FIELD: &str = "RELEASE";
-const ACTIVITY_THREAD_CLASS: &str = "android/app/ActivityThread";
-const CURRENT_APPLICATION: &str = "currentApplication";
 const GET_PACKAGE_MANAGER: &str = "getPackageManager";
 const GET_PACKAGE_NAME: &str = "getPackageName";
 const GET_PACKAGE_INFO: &str = "getPackageInfo";
@@ -43,8 +38,8 @@ const INITIATING_PACKAGE_NAME: &str = "getInitiatingPackageName";
 const GET_INSTALLER_PACKAGE_NAME: &str = "getInstallerPackageName";
 const SIGNING_INFO_FIELD: &str = "signingInfo";
 const HAS_MULTIPLE_SIGNERS: &str = "hasMultipleSigners";
-const APK_CONTENTS_SIGNERS: &str = "apkContentsSigners";
-const SIGNING_CERTIFICATE_HISTORY: &str = "signingCertificateHistory";
+const APK_CONTENTS_SIGNERS: &str = "getApkContentsSigners";
+const SIGNING_CERTIFICATE_HISTORY: &str = "getSigningCertificateHistory";
 const SIGNATURES_FIELD: &str = "signatures";
 const TO_BYTE_ARRAY: &str = "toByteArray";
 const MESSAGE_DIGEST_CLASS: &str = "java/security/MessageDigest";
@@ -57,17 +52,6 @@ const SDK_P: jint = 28;
 const SDK_R: jint = 30;
 
 type SignatureArray<'local> = JObjectArray<'local, JObject<'local>>;
-
-type GetCreatedVms = unsafe extern "C" fn(*mut *mut sys::JavaVM, jsize, *mut jsize) -> jint;
-
-unsafe extern "C" {
-    fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-}
-
-const RTLD_NOW: c_int = 2;
-
-static CONTEXT: Mutex<bool> = Mutex::new(false);
 
 impl From<jni::errors::Error> for DeviceInfoError {
     fn from(_: jni::errors::Error) -> Self {
@@ -83,89 +67,29 @@ fn assemble_os_version(sdk: jint, release: Option<String>) -> OsVersion {
     }
 }
 
-fn hex_uppercase(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
-    let mut hex = String::with_capacity(bytes.len() * 2);
-    for &byte in bytes {
-        hex.push(DIGITS[(byte >> 4) as usize] as char);
-        hex.push(DIGITS[(byte & 0x0f) as usize] as char);
+fn current_signer(multiple: bool, signers: usize) -> usize {
+    if multiple {
+        0
+    } else {
+        signers.saturating_sub(1)
     }
-    hex
-}
-
-fn find_vm() -> Result<*mut sys::JavaVM, DeviceInfoError> {
-    // SAFETY: the names are valid C strings, and the symbol is called with the signature
-    unsafe {
-        let library = dlopen(c"libnativehelper.so".as_ptr(), RTLD_NOW);
-        if library.is_null() {
-            return Err(DeviceInfoError::new(ErrorKind::NotAvailable));
-        }
-        let symbol = dlsym(library, c"JNI_GetCreatedJavaVMs".as_ptr());
-        if symbol.is_null() {
-            return Err(DeviceInfoError::new(ErrorKind::NotAvailable));
-        }
-        let get_created_vms: GetCreatedVms = transmute::<*mut c_void, GetCreatedVms>(symbol);
-        let mut vm: *mut sys::JavaVM = null_mut();
-        let mut count: jsize = 0;
-        if get_created_vms(&mut vm, 1, &mut count) != 0 || count < 1 || vm.is_null() {
-            return Err(DeviceInfoError::new(ErrorKind::NotAvailable));
-        }
-        Ok(vm)
-    }
-}
-
-fn application(env: &mut Env<'_>) -> Result<*mut c_void, DeviceInfoError> {
-    let application: JObject<'_> = env
-        .call_static_method(
-            JNIString::new(ACTIVITY_THREAD_CLASS),
-            JNIString::new(CURRENT_APPLICATION),
-            jni_sig!("()Landroid/app/Application;"),
-            &[],
-        )?
-        .l()?;
-    if application.is_null() {
-        return Err(DeviceInfoError::new(ErrorKind::NotAvailable));
-    }
-    let global = env.new_global_ref(application)?;
-    Ok(global.into_raw().cast::<c_void>())
-}
-
-fn ensure_context() -> Result<(), DeviceInfoError> {
-    let mut ready = CONTEXT
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if *ready {
-        return Ok(());
-    }
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let probe = catch_unwind(AssertUnwindSafe(ndk_context::android_context));
-    std::panic::set_hook(previous);
-    if probe.is_ok() {
-        *ready = true;
-        return Ok(());
-    }
-    let vm = find_vm()?;
-    // SAFETY: the pointer came from the runtime's own `JNI_GetCreatedJavaVMs`, and the VM
-    let java_vm = unsafe { JavaVM::from_raw(vm) };
-    let application = java_vm.attach_current_thread(application)?;
-    // SAFETY: the VM and the application are the process's own, and the probe showed nothing
-    unsafe { ndk_context::initialize_android_context(vm.cast::<c_void>(), application) };
-    *ready = true;
-    Ok(())
 }
 
 fn attached<R>(
     work: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> Result<R, DeviceInfoError>,
 ) -> Result<R, DeviceInfoError> {
-    ensure_context()?;
-    let context = ndk_context::android_context();
-    // SAFETY: the VM pointer is the one this module or the host runtime gave ndk-context, and
+    let context = catch_unwind(AssertUnwindSafe(ndk_context::android_context))
+        .map_err(|_| DeviceInfoError::new(ErrorKind::NotAvailable))?;
+    // SAFETY: ndk-context holds the process's own VM, which lives as long as the process.
     let java_vm = unsafe { JavaVM::from_raw(context.vm().cast()) };
     java_vm.attach_current_thread(|env| {
-        // SAFETY: ndk-context holds a process-long global reference; the JObject only borrows
+        // SAFETY: ndk-context holds a process-long global reference; the JObject only borrows it.
         let application = unsafe { JObject::from_raw(env, context.context().cast()) };
-        work(env, &application)
+        let answer = work(env, &application);
+        if answer.is_err() {
+            env.exception_clear();
+        }
+        answer
     })
 }
 
@@ -350,6 +274,7 @@ fn certificate_bytes(
                 &[JValue::Object(&package), JValue::Int(flags)],
             )?
             .l()?;
+        let mut multiple = false;
         let certificates: JObject<'_> = if sdk >= SDK_P {
             let signing_info: JObject<'_> = env
                 .get_field(
@@ -361,7 +286,7 @@ fn certificate_bytes(
             if signing_info.is_null() {
                 return Err(jni::errors::Error::NullPtr(SIGNING_INFO_FIELD));
             }
-            let multiple = env
+            multiple = env
                 .call_method(
                     &signing_info,
                     JNIString::new(HAS_MULTIPLE_SIGNERS),
@@ -398,7 +323,8 @@ fn certificate_bytes(
             return Err(jni::errors::Error::NullPtr(SIGNATURES_FIELD));
         }
         let certificates: SignatureArray<'_> = SignatureArray::cast_local(env, certificates)?;
-        let certificate = certificates.get_element(env, 0)?;
+        let current = current_signer(multiple, certificates.len(env)?);
+        let certificate = certificates.get_element(env, current)?;
         let bytes: JObject<'_> = env
             .call_method(
                 &certificate,
@@ -554,6 +480,20 @@ mod tests {
         assert_eq!(hex_uppercase(&[0xde, 0xad, 0xbe, 0xef]), "DEADBEEF");
         assert_eq!(hex_uppercase(&[0x00, 0x0f, 0xa5]), "000FA5");
         assert_eq!(hex_uppercase(&[]), "");
+    }
+
+    #[test]
+    fn the_current_certificate_is_the_last_of_the_history() {
+        assert_eq!(current_signer(false, 1), 0);
+        assert_eq!(current_signer(false, 3), 2);
+        assert_eq!(current_signer(true, 2), 0);
+        assert_eq!(current_signer(false, 0), 0);
+    }
+
+    #[test]
+    fn the_signing_accessors_are_the_java_method_names() {
+        assert_eq!(APK_CONTENTS_SIGNERS, "getApkContentsSigners");
+        assert_eq!(SIGNING_CERTIFICATE_HISTORY, "getSigningCertificateHistory");
     }
 
     #[test]

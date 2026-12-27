@@ -35,6 +35,10 @@ impl DeviceInfo {
         current_os()
     }
 
+    pub fn supported_os(&self) -> Option<nsh_core::platform::Os> {
+        supported_os(std::env::consts::OS, cfg!(target_family = "wasm"))
+    }
+
     pub async fn device_model(&self) -> Result<Model, DeviceInfoError> {
         self.backend.device_model().await
     }
@@ -55,14 +59,28 @@ impl Default for DeviceInfo {
 }
 
 fn current_os() -> nsh_core::platform::Os {
-    match () {
-        _ if cfg!(target_os = "ios") => nsh_core::platform::Os::Ios,
-        _ if cfg!(target_os = "android") => nsh_core::platform::Os::Android,
-        _ if cfg!(target_os = "macos") => nsh_core::platform::Os::MacOs,
-        _ if cfg!(target_os = "windows") => nsh_core::platform::Os::Windows,
-        _ if cfg!(target_os = "linux") => nsh_core::platform::Os::Linux,
-        _ if cfg!(target_family = "wasm") => nsh_core::platform::Os::Web,
-        _ => nsh_core::platform::Os::Ios,
+    supported_os(std::env::consts::OS, cfg!(target_family = "wasm"))
+        .unwrap_or_else(|| closest_os(cfg!(target_vendor = "apple")))
+}
+
+fn supported_os(target_os: &str, wasm: bool) -> Option<nsh_core::platform::Os> {
+    use nsh_core::platform::Os;
+    match target_os {
+        "ios" => Some(Os::Ios),
+        "android" => Some(Os::Android),
+        "macos" => Some(Os::MacOs),
+        "windows" => Some(Os::Windows),
+        "linux" => Some(Os::Linux),
+        _ if wasm => Some(Os::Web),
+        _ => None,
+    }
+}
+
+fn closest_os(apple: bool) -> nsh_core::platform::Os {
+    if apple {
+        nsh_core::platform::Os::Ios
+    } else {
+        nsh_core::platform::Os::Linux
     }
 }
 
@@ -98,5 +116,16 @@ mod tests {
             _ => Os::Ios,
         };
         assert_eq!(DeviceInfo::new().os(), expected);
+        assert_eq!(DeviceInfo::new().supported_os(), Some(expected));
+    }
+
+    #[test]
+    fn a_target_outside_the_six_is_not_called_ios() {
+        for target in ["freebsd", "netbsd", "openbsd", "illumos", "redox", "none"] {
+            assert_eq!(supported_os(target, false), None);
+        }
+        assert_eq!(closest_os(false), Os::Linux);
+        assert_eq!(closest_os(true), Os::Ios);
+        assert_eq!(supported_os("unknown", true), Some(Os::Web));
     }
 }
