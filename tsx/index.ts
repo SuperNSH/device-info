@@ -14,6 +14,10 @@ export class DeviceInfo {
     return platform.os;
   }
 
+  supportedOs(): Os | null {
+    return platform.os;
+  }
+
   deviceModel(): Promise<Model> {
     return this.backend.deviceModel();
   }

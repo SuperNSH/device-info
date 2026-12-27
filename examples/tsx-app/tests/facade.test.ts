@@ -127,4 +127,5 @@ it("unknown versions keep their string", async () => {
 it("os reports one of the six platforms", () => {
   const info = new DeviceInfo(memoryBackend());
   expect(["ios", "android", "macos", "windows", "linux", "web"]).toContain(info.os());
+  expect(info.supportedOs()).toBe(info.os());
 });
