@@ -35,7 +35,7 @@ jni = "0.22.4"
 ndk-context = "0.1.1"
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62.2", features = ["Win32_System_Registry", "Win32_Storage_FileSystem"] }
+windows = { version = "0.62.2", features = ["ApplicationModel", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Registry"] }
 
 [target.'cfg(target_family = "wasm")'.dependencies]
 wasm-bindgen = "=0.2.129"
