@@ -20,7 +20,7 @@ In the app's directory:
 nsh add nsh-device-info
 ```
 
-Needs NSH 0.11.1 or later.
+Needs NSH 0.12.0 or later.
 
 The TSX imports are `nsh-device-info`, `nsh-device-info/rust` and `nsh-device-info/memory`.
 
@@ -155,7 +155,7 @@ CI runs on every push to `master` and on pull requests:
 - **Package**: `scripts/publish-crates.sh verify` and `scripts/check-nsh-add.sh`, which installs the packaged `.crate` into a fresh TSX app with `nsh add --path` and checks all three exports.
 - **Cross-check** for Android and wasm, and for iOS in the macOS Rust job: Clippy over all targets.
 - **TypeScript**: `nsh check`, `nsh build` with no warnings, and `nsh test` in `examples/tsx-app`, plus `nsh check` in `examples/demo`.
-- **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.11.1 is installed with its official installer, `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The six that need no Mac are published first; the Apple ones follow.
+- **Demo**, on `master` only (or manual dispatch with `demo: true`): NSH 0.12.0 is installed with its official installer, `examples/demo` is packaged for macOS, Linux and Windows (x86_64 and arm64), the iOS simulator, Android and web, and the `latest` release is replaced with those nine builds. The six that need no Mac are published first; the Apple ones follow.
 - **Pages**, on `master` only: the demo's web build is deployed to GitHub Pages at https://supernsh.github.io/device-info/.
 
 Builds and passes tests in CI. Not yet tried on a real device. A simulator, an emulator and hosted runners do not prove what a real phone reports, or the store values of an app installed from a store, a Flatpak, a Snap or an MSIX package. [docs/parity.md](docs/parity.md) tracks the evidence.
